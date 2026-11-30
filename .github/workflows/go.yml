@@ -3,60 +3,63 @@ name: go
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
   pull_request:
+    paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
 
 permissions:
   contents: read
 
+# A new push to a PR cancels the run it replaces. Runs on main always finish.
+concurrency:
+  group: go-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # One Linux job per PR: build, vet, tests with the race detector, the TS parity
+  # check and cross-compiles share one checkout, one Go setup and one build cache.
   test:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go build ./...
       - run: go vet ./...
-      - run: go test -race -count=1 -coverprofile=cover.out ./...
-      - run: go tool cover -func=cover.out | tail -1
-
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-      - uses: golangci/golangci-lint-action@v8
-        with:
-          version: latest
-
-  parity:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
+      - run: go test -race -count=1 ./...
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - name: Compare Go output with the TypeScript implementation
         run: JK_PARITY=1 go test -count=1 -run Parity ./internal/cli/
+      - name: Cross-compile
+        run: |
+          for target in darwin/arm64 linux/arm64 windows/amd64; do
+            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/jk
+          done
 
-  cross-compile:
+  lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: |
-          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
-            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/jk
-          done
+      - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+
+  # macOS minutes cost 10x Linux. Only run them after merge, for the clipboard,
+  # notification and terminal code that differs by OS.
+  test-macos:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=1 ./...
