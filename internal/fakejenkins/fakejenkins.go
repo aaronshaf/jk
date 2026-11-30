@@ -90,6 +90,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, nodes10)
 	case blue + "pipelines/Proj/sub/runs/3/nodes/":
 		writeJSON(w, nodesSub3)
+	case blue + "pipelines/Proj/main/runs/12/nodes/":
+		writeJSON(w, `[{"id":"20","displayName":"Unit Tests","result":"FAILURE","state":"FINISHED","durationInMillis":1000,"actions":[]}]`)
+	case blue + "pipelines/Proj/main/runs/12/nodes/20/log/":
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte("running\nERROR: assertion failed in widget_spec\nbye"))
 	case blue + "pipelines/Proj/green/runs/1/nodes/":
 		writeJSON(w, nodesGreen)
 	case blue + "pipelines/App Fundamentals/sentry-inst_jobs/runs/43/nodes/":
