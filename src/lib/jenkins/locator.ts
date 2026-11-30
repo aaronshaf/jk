@@ -27,29 +27,75 @@ const JOB_URL_NO_BUILD_REGEX = /\/job\/([^/]+(?:\/job\/[^/]+)*)\/?$/;
 const JOB_PIPELINE_URL_REGEX = /\/pipelines\/([^/]+(?:\/[^/]+)*)\/?$/;
 const JOB_PATH_REGEX = /^pipelines\/([^/]+(?:\/[^/]+)*)\/?$/;
 
-// Valid characters for pipeline path segments: alphanumeric, underscore, hyphen, dot
-const SAFE_PATH_SEGMENT_REGEX = /^[a-zA-Z0-9_.-]+$/;
+// Segments are validated after URL-decoding. Jenkins allows spaces and most punctuation in job
+// names; path separators, traversal, shell metacharacters and control characters are rejected.
+// eslint-disable-next-line no-control-regex
+const UNSAFE_SEGMENT_REGEX = /[\\/\u0000-\u001f\u007f?#;&|$`<>"']/;
+
+const decodeSegment = (segment: string): string | null => {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+};
 
 /**
- * Validate that a pipeline path only contains safe characters
- * Prevents path traversal and shell injection attacks
+ * Decode and validate a pipeline path. Returns the decoded path, or null if
+ * any segment is unsafe (path traversal, separators, control characters).
  */
-const validatePipelinePath = (path: string): boolean => {
-  const segments = path.split('/').filter(seg => seg.length > 0);
+const normalizePipelinePath = (path: string): string | null => {
+  const segments = path.split("/").filter((seg) => seg.length > 0);
+  if (segments.length === 0) return null;
 
-  // Check each segment contains only safe characters
+  const decoded: string[] = [];
   for (const segment of segments) {
-    if (!SAFE_PATH_SEGMENT_REGEX.test(segment)) {
-      return false;
-    }
-    // Prevent path traversal attempts
-    if (segment === '..' || segment === '.') {
-      return false;
-    }
+    const value = decodeSegment(segment);
+    if (value === null || value.trim().length === 0) return null;
+    if (value === "." || value === "..") return null;
+    if (UNSAFE_SEGMENT_REGEX.test(value)) return null;
+    decoded.push(value);
   }
-
-  return segments.length > 0;
+  return decoded.join("/");
 };
+
+const INVALID_PATH_MESSAGE =
+  "Pipeline path contains invalid characters. Path separators, shell metacharacters, control characters and '.'/'..' segments are not allowed.";
+
+/** URL-encode each segment of a decoded pipeline path for use in request URLs. */
+const encodePipelinePath = (path: string): string =>
+  path.split("/").map(encodeURIComponent).join("/");
+
+type PathExtractor = (match: RegExpMatchArray) => string;
+
+// Convert /job/Foo/job/Bar to Foo/Bar
+const fromJobUrl: PathExtractor = (m) => m[1].replace(/\/job\//g, "/");
+// Drop the /pipelines/ prefixes of the Blue Ocean path: "A/pipelines/B" -> "A/B"
+const fromPipelineUrl: PathExtractor = (m) => m[1].replace(/\/pipelines\//g, "/");
+const fromPlainPath: PathExtractor = (m) => m[1];
+
+const toSafePath = (
+  rawPath: string,
+  locator: string
+): Effect.Effect<string, InvalidLocatorError> => {
+  const safePath = normalizePipelinePath(`pipelines/${rawPath}`);
+  return safePath === null
+    ? Effect.fail(new InvalidLocatorError({ message: INVALID_PATH_MESSAGE, locator }))
+    : Effect.succeed(safePath);
+};
+
+const JOB_LOCATOR_FORMATS: ReadonlyArray<[RegExp, PathExtractor]> = [
+  [JOB_URL_REGEX, fromJobUrl],
+  [PIPELINE_URL_REGEX, fromPipelineUrl],
+  [PIPELINE_PATH_WITH_RUNS_REGEX, fromPlainPath],
+  [PIPELINE_PATH_REGEX, fromPlainPath],
+];
+
+const JOB_ONLY_LOCATOR_FORMATS: ReadonlyArray<[RegExp, PathExtractor]> = [
+  [JOB_URL_NO_BUILD_REGEX, fromJobUrl],
+  [JOB_PIPELINE_URL_REGEX, fromPipelineUrl],
+  [JOB_PATH_REGEX, fromPlainPath],
+];
 
 /**
  * Parse a locator string into pipeline info
@@ -57,100 +103,17 @@ const validatePipelinePath = (path: string): boolean => {
 export const parseLocator = (
   locator: string
 ): Effect.Effect<PipelineInfo, InvalidLocatorError> => {
-  // Try to match /job/ URL format
-  const jobMatch = locator.match(JOB_URL_REGEX);
-  if (jobMatch) {
-    const jobPath = jobMatch[1];
-    const buildNumber = parseInt(jobMatch[2], 10);
-    // Convert /job/Foo/job/Bar to pipelines/Foo/Bar
-    const pipelinePath = `pipelines/${jobPath.replace(/\/job\//g, "/")}`;
-
-    // Validate path contains only safe characters
-    if (!validatePipelinePath(pipelinePath)) {
-      return Effect.fail(
-        new InvalidLocatorError({
-          message: "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-          locator,
-        })
-      );
+  for (const [regex, extract] of JOB_LOCATOR_FORMATS) {
+    const match = locator.match(regex);
+    if (match) {
+      const buildNumber = parseInt(match[2], 10);
+      return Effect.map(toSafePath(extract(match), locator), (path) => ({
+        path,
+        buildNumber,
+      }));
     }
-
-    return Effect.succeed({
-      path: pipelinePath,
-      buildNumber,
-    });
   }
 
-  // Try to match /pipelines/ URL format
-  const pipelineUrlMatch = locator.match(PIPELINE_URL_REGEX);
-  if (pipelineUrlMatch) {
-    // Remove all /pipelines/ prefixes that appear in the Blue Ocean API path
-    // Example: "MyProject/pipelines/test-suites/pipelines/JS" -> "MyProject/test-suites/JS"
-    const rawPath = pipelineUrlMatch[1].replace(/\/pipelines\//g, "/");
-    const pipelinePath = `pipelines/${rawPath}`;
-    const buildNumber = parseInt(pipelineUrlMatch[2], 10);
-
-    // Validate path contains only safe characters
-    if (!validatePipelinePath(pipelinePath)) {
-      return Effect.fail(
-        new InvalidLocatorError({
-          message: "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-          locator,
-        })
-      );
-    }
-
-    return Effect.succeed({
-      path: pipelinePath,
-      buildNumber,
-    });
-  }
-
-  // Try to match pipeline path with /runs/
-  const pipelineRunsMatch = locator.match(PIPELINE_PATH_WITH_RUNS_REGEX);
-  if (pipelineRunsMatch) {
-    const pipelinePath = `pipelines/${pipelineRunsMatch[1]}`;
-    const buildNumber = parseInt(pipelineRunsMatch[2], 10);
-
-    // Validate path contains only safe characters
-    if (!validatePipelinePath(pipelinePath)) {
-      return Effect.fail(
-        new InvalidLocatorError({
-          message: "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-          locator,
-        })
-      );
-    }
-
-    return Effect.succeed({
-      path: pipelinePath,
-      buildNumber,
-    });
-  }
-
-  // Try to match simple pipeline path
-  const pipelinePathMatch = locator.match(PIPELINE_PATH_REGEX);
-  if (pipelinePathMatch) {
-    const pipelinePath = `pipelines/${pipelinePathMatch[1]}`;
-    const buildNumber = parseInt(pipelinePathMatch[2], 10);
-
-    // Validate path contains only safe characters
-    if (!validatePipelinePath(pipelinePath)) {
-      return Effect.fail(
-        new InvalidLocatorError({
-          message: "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-          locator,
-        })
-      );
-    }
-
-    return Effect.succeed({
-      path: pipelinePath,
-      buildNumber,
-    });
-  }
-
-  // No match found
   return Effect.fail(
     new InvalidLocatorError({
       message: `Invalid locator format. Expected one of:
@@ -169,60 +132,11 @@ export const parseLocator = (
 export const parseJobLocator = (
   locator: string
 ): Effect.Effect<JobInfo, InvalidLocatorError> => {
-  // Try to match /job/ URL format (no build number)
-  const jobMatch = locator.match(JOB_URL_NO_BUILD_REGEX);
-  if (jobMatch) {
-    const jobPath = jobMatch[1];
-    const pipelinePath = `pipelines/${jobPath.replace(/\/job\//g, "/")}`;
-
-    if (!validatePipelinePath(pipelinePath)) {
-      return Effect.fail(
-        new InvalidLocatorError({
-          message:
-            "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-          locator,
-        })
-      );
+  for (const [regex, extract] of JOB_ONLY_LOCATOR_FORMATS) {
+    const match = locator.match(regex);
+    if (match) {
+      return Effect.map(toSafePath(extract(match), locator), (path) => ({ path }));
     }
-
-    return Effect.succeed({ path: pipelinePath });
-  }
-
-  // Try to match /pipelines/ URL format (no build number)
-  const pipelineUrlMatch = locator.match(JOB_PIPELINE_URL_REGEX);
-  if (pipelineUrlMatch) {
-    const rawPath = pipelineUrlMatch[1].replace(/\/pipelines\//g, "/");
-    const pipelinePath = `pipelines/${rawPath}`;
-
-    if (!validatePipelinePath(pipelinePath)) {
-      return Effect.fail(
-        new InvalidLocatorError({
-          message:
-            "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-          locator,
-        })
-      );
-    }
-
-    return Effect.succeed({ path: pipelinePath });
-  }
-
-  // Try to match pipeline path format
-  const pathMatch = locator.match(JOB_PATH_REGEX);
-  if (pathMatch) {
-    const pipelinePath = `pipelines/${pathMatch[1]}`;
-
-    if (!validatePipelinePath(pipelinePath)) {
-      return Effect.fail(
-        new InvalidLocatorError({
-          message:
-            "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-          locator,
-        })
-      );
-    }
-
-    return Effect.succeed({ path: pipelinePath });
   }
 
   return Effect.fail(
@@ -240,7 +154,7 @@ export const parseJobLocator = (
  * Build the Blue Ocean API path to replay a whole build
  */
 export const buildReplayPath = (info: PipelineInfo): string =>
-  `/blue/rest/organizations/jenkins/${info.path}/runs/${info.buildNumber}/replay/`;
+  `/blue/rest/organizations/jenkins/${encodePipelinePath(info.path)}/runs/${info.buildNumber}/replay/`;
 
 /**
  * Build the classic Jenkins API path to restart from a specific stage
@@ -274,14 +188,14 @@ export const buildClassicStopPath = (info: PipelineInfo): string => {
  * Build the Blue Ocean API path for runs list
  */
 export const buildRunsApiPath = (jobInfo: JobInfo, limit: number): string => {
-  return `/blue/rest/organizations/jenkins/${jobInfo.path}/runs/?limit=${limit}`;
+  return `/blue/rest/organizations/jenkins/${encodePipelinePath(jobInfo.path)}/runs/?limit=${limit}`;
 };
 
 /**
  * Build the Blue Ocean API path for build nodes
  */
 export const buildNodesApiPath = (pipelineInfo: PipelineInfo): string => {
-  return `/blue/rest/organizations/jenkins/${pipelineInfo.path}/runs/${pipelineInfo.buildNumber}/nodes/`;
+  return `/blue/rest/organizations/jenkins/${encodePipelinePath(pipelineInfo.path)}/runs/${pipelineInfo.buildNumber}/nodes/`;
 };
 
 /**
@@ -291,7 +205,7 @@ export const buildNodeConsoleApiPath = (
   pipelineInfo: PipelineInfo,
   nodeId: string
 ): string => {
-  return `/blue/rest/organizations/jenkins/${pipelineInfo.path}/runs/${pipelineInfo.buildNumber}/nodes/${nodeId}/log/`;
+  return `/blue/rest/organizations/jenkins/${encodePipelinePath(pipelineInfo.path)}/runs/${pipelineInfo.buildNumber}/nodes/${nodeId}/log/`;
 };
 
 /**
@@ -302,7 +216,7 @@ export const buildWebUrl = (
   pipelineInfo: PipelineInfo
 ): string => {
   const baseUrl = jenkinsBaseUrl.replace(/\/$/, "");
-  return `${baseUrl}/blue/organizations/jenkins/${pipelineInfo.path}/detail/${pipelineInfo.path.split("/").pop()}/${pipelineInfo.buildNumber}/`;
+  return `${baseUrl}/blue/organizations/jenkins/${encodePipelinePath(pipelineInfo.path)}/detail/${encodeURIComponent(pipelineInfo.path.split("/").pop() ?? "")}/${pipelineInfo.buildNumber}/`;
 };
 
 /**
@@ -338,28 +252,11 @@ export const parseNodeUrl = (
     );
   }
 
-  // Remove all /pipelines/ prefixes that appear in the Blue Ocean API path
-  const rawPath = nodeMatch[1].replace(/\/pipelines\//g, "/");
-  const pipelinePath = `pipelines/${rawPath}`;
   const buildNumber = parseInt(nodeMatch[2], 10);
   const nodeId = nodeMatch[3];
 
-  // Validate path contains only safe characters
-  if (!validatePipelinePath(pipelinePath)) {
-    return Effect.fail(
-      new InvalidLocatorError({
-        message:
-          "Pipeline path contains invalid characters. Only alphanumeric, underscore, hyphen, and dot are allowed.",
-        locator: url,
-      })
-    );
-  }
-
-  return Effect.succeed({
-    pipelineInfo: {
-      path: pipelinePath,
-      buildNumber,
-    },
-    nodeId,
-  });
+  return Effect.map(
+    toSafePath(fromPipelineUrl(nodeMatch), url),
+    (path) => ({ pipelineInfo: { path, buildNumber }, nodeId })
+  );
 };
