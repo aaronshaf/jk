@@ -1,0 +1,631 @@
+[
+  {
+    "input": "https://jenkins.example.com/job/MyProject/123/",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/MyProject/job/main/123/",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/MyProject/job/main/123",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.inst-ci.net/job/App%20Fundamentals/job/sentry-inst_jobs/43/",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/App Fundamentals/sentry-inst_jobs",
+        "buildNumber": 43
+      }
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.inst-ci.net/job/EDU%20Shared/job/gallery_transifreq/2297/console",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/EDU Shared/gallery_transifreq",
+        "buildNumber": 2297
+      }
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/a%2Fb/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/%2e%2e/job/x/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/..%2Fetc/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/bad%ZZname/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/semi;colon/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/pipe%7Cname/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/quote%27s/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/ctrl%00name/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/caf%C3%A9/1/",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/café",
+        "buildNumber": 1
+      }
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/%FF/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/%20/1/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/feature%2Ffoo/job/x/9/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/Canvas/job/feature/job/my%20branch/99/",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/Canvas/feature/my branch",
+        "buildNumber": 99
+      }
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/blue/organizations/jenkins/pipelines/MyProject/runs/123",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/runs/123"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/blue/rest/organizations/jenkins/pipelines/MyProject/pipelines/test-suites/pipelines/JS/runs/55/",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/test-suites/JS",
+        "buildNumber": 55
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/test-suites/JS/runs/55"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/blue/organizations/jenkins/pipelines/App%20Fundamentals/runs/7",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/App Fundamentals",
+        "buildNumber": 7
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/App Fundamentals/runs/7"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/MyProject/123",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/123"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/MyProject/main/123",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main/123"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/MyProject/main/runs/123",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main/runs/123"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/My Project/main/123",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/My Project/main",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/My Project/main/123"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/My%20Project/main/123",
+    "build": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/My Project/main",
+        "buildNumber": 123
+      }
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/My Project/main/123"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/../etc/123",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/My;Project/123",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/MyProject/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines/MyProject",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "pipelines//MyProject/1",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "123",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "invalid-locator",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/MyProject/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/MyProject/job/main/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/MyProject/job/main",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/job/App%20Fundamentals/job/x/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/App Fundamentals/x"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/blue/organizations/jenkins/pipelines/MyProject/",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject"
+      }
+    },
+    "node": {
+      "ok": false
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/blue/.../pipelines/MyProject/main/detail/main/154928/pipeline/534",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/MyProject/main/detail/main/154928/pipeline/534"
+      }
+    },
+    "node": {
+      "ok": true,
+      "value": {
+        "pipelineInfo": {
+          "path": "pipelines/MyProject/main",
+          "buildNumber": 154928
+        },
+        "nodeId": "534"
+      }
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/blue/organizations/jenkins/pipelines/EDU%20Shared/pipelines/g/detail/g/12/pipeline/34",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": true,
+      "value": {
+        "path": "pipelines/EDU Shared/g/detail/g/12/pipeline/34"
+      }
+    },
+    "node": {
+      "ok": true,
+      "value": {
+        "pipelineInfo": {
+          "path": "pipelines/EDU Shared/g",
+          "buildNumber": 12
+        },
+        "nodeId": "34"
+      }
+    }
+  },
+  {
+    "input": "https://jenkins.example.com/blue/organizations/jenkins/pipelines/a%2Fb/detail/b/1/pipeline/2",
+    "build": {
+      "ok": false
+    },
+    "job": {
+      "ok": false
+    },
+    "node": {
+      "ok": false
+    }
+  }
+]

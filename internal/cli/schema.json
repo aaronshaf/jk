@@ -1,0 +1,371 @@
+{
+  "build": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": [
+        "id",
+        "displayName",
+        "state",
+        "result",
+        "startTime",
+        "durationInMillis"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startTime": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationInMillis": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "builds": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": [
+        "id",
+        "result",
+        "state",
+        "startTime",
+        "durationInMillis",
+        "runSummary",
+        "url",
+        "changeSet",
+        "causes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startTime": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationInMillis": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runSummary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "changeSet": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "commitId",
+              "message"
+            ],
+            "properties": {
+              "commitId": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "causes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "failures": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$defs": {
+      "FailureReport": {
+        "type": "object",
+        "required": [
+          "pipeline",
+          "buildNumber",
+          "nodeId",
+          "displayName",
+          "result",
+          "url"
+        ],
+        "properties": {
+          "pipeline": {
+            "type": "string"
+          },
+          "buildNumber": {
+            "type": "number"
+          },
+          "nodeId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "FAILURE",
+              "UNSTABLE",
+              "ABORTED",
+              "NOT_BUILT",
+              "UNKNOWN"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "consoleOutput": {
+            "type": "string"
+          },
+          "subBuilds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FailureReport"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "type": "array",
+    "items": {
+      "type": "object",
+      "required": [
+        "pipeline",
+        "buildNumber",
+        "nodeId",
+        "displayName",
+        "result",
+        "url"
+      ],
+      "properties": {
+        "pipeline": {
+          "type": "string"
+        },
+        "buildNumber": {
+          "type": "number"
+        },
+        "nodeId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "FAILURE",
+            "UNSTABLE",
+            "ABORTED",
+            "NOT_BUILT",
+            "UNKNOWN"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "consoleOutput": {
+          "type": "string"
+        },
+        "subBuilds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FailureReport"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "stop": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "anyOf": [
+      {
+        "type": "object",
+        "required": [
+          "status",
+          "action"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "required": [
+          "status",
+          "action",
+          "message"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    ]
+  },
+  "retrigger": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "anyOf": [
+      {
+        "type": "object",
+        "required": [
+          "status",
+          "action"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "action": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "required": [
+          "status",
+          "action",
+          "message"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "error"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    ]
+  }
+}
