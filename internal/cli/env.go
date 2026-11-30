@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 
@@ -77,14 +78,22 @@ func (e *Env) locator(ctx context.Context, args []string, what, command string) 
 	return "", apperr.New(apperr.KindUsage, "Missing required argument <%s>. Provide it as an argument or pipe it: echo '<%s>' | jk %s", what, what, command)
 }
 
-func (e *Env) operations() (*jenkins.Operations, error) {
+// operations builds the Jenkins client. Locators that name a different host
+// than the configured Jenkins draw a warning, because jk always queries the
+// configured server.
+func (e *Env) operations(locators ...string) (*jenkins.Operations, error) {
 	cfg, err := config.Read(e.Stderr)
 	if err != nil {
 		return nil, err
 	}
-	client, err := jenkins.NewClient(cfg)
+	client, err := jenkins.NewClient(cfg, "jk/"+e.Version)
 	if err != nil {
 		return nil, err
+	}
+	for _, l := range locators {
+		if h := locatorHost(l); h != "" && !strings.EqualFold(h, baseHost(client.BaseURL())) {
+			e.warn("Warning: %q is on %s but the configured Jenkins is %s; querying %s\n", l, h, baseHost(client.BaseURL()), baseHost(client.BaseURL()))
+		}
 	}
 	return &jenkins.Operations{Client: client}, nil
 }
@@ -104,4 +113,23 @@ func (e *Env) reportError(err error, verbose bool) {
 			fmt.Fprintln(e.Stderr, s.Gray(fmt.Sprintf("Cause: %v", ae.Err)))
 		}
 	}
+}
+
+func locatorHost(l string) string {
+	if !strings.HasPrefix(l, "http://") && !strings.HasPrefix(l, "https://") {
+		return ""
+	}
+	u, err := url.Parse(l)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+func baseHost(base string) string {
+	u, err := url.Parse(base)
+	if err != nil {
+		return base
+	}
+	return u.Host
 }

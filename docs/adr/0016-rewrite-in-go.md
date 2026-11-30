@@ -32,6 +32,13 @@ Rewrite jk in Go as a single static binary. Ship it as v1.0.0, a deliberate brea
 | CDATA | `]]>` in console output or commit messages broke the XML | Split across two CDATA sections. |
 | `jk watch pipelines/...` | Failed node names were empty (trailing-slash locator) | Fixed. |
 | Piped stdin | Always read at startup, even when unused | Read only when no locator argument is given. The `echo 123 \| jk build` example in the help never worked and is removed. |
+| XML output | ANSI escapes and other control characters in console logs produced invalid XML | Stripped before writing XML (CDATA and text). JSON still carries the raw text. |
+| `--smart`, `--grep`, `--tail` | `--smart` silently overrode the others | Mutually exclusive, exit 64. |
+| `jk help <unknown>` | Printed general help, exit 0 | Exit 64. |
+| Jenkins URL | Only a `http(s)://` prefix check; credentials in the URL were echoed in errors | Must have a host and no credentials, query or fragment; also checked for `JENKINS_URL`. |
+| POST redirects | Any non-login redirect counted as success | Only 302/303; 301/307/308 are errors that point at `jenkinsUrl`. |
+| `jk watch` | Auth failures and unknown pipelines were hidden | Startup fails when no pipeline can be read for a non-network reason; per-pipeline errors are shown. |
+| Timeouts | One 30s limit that also covered downloading the body | 10s connect and 30s to first byte; bodies are limited only by Ctrl-C. |
 | Color | Based on stdout only | Per stream, and `NO_COLOR` is honored. |
 | `XDG_CONFIG_HOME` | A sibling like `/home/bob-evil` passed the "inside home" check for `/home/bob` | Path-boundary check. |
 

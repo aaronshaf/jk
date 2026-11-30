@@ -51,7 +51,7 @@ func newWatchCmd(env *Env) *cobra.Command {
 				env.warn("Warning: Limit capped at 100 to prevent excessive API calls\n")
 				limit = 100
 			}
-			ops, err := env.operations()
+			ops, err := env.operations(locators...)
 			if err != nil {
 				return err
 			}
@@ -79,9 +79,7 @@ func watchLocators(ctx context.Context, env *Env, args []string) ([]string, erro
 		if err != nil {
 			return nil, err
 		}
-		if s != "" {
-			locators = []string{s}
-		}
+		locators = strings.Fields(s)
 	}
 	return locators, nil
 }

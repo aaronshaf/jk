@@ -127,6 +127,9 @@ func newHelpCmd(env *Env) *cobra.Command {
 			name := "general"
 			if len(args) > 0 {
 				name = args[0]
+				if _, ok := helpTexts[name]; !ok {
+					return apperr.New(apperr.KindUsage, "unknown command %q; run 'jk help' for the list", name)
+				}
 			}
 			env.showHelp(name)
 			return nil

@@ -211,7 +211,7 @@ Output is plain text and can be piped to other commands.
   «g:# Pipe URL from stdin:»
   echo "https://jenkins.example.com/blue/.../pipeline/534" | jk console
   pbpaste | jk console | grep -i error
-  jk failures --format xml pipelines/MyProject/main/123 | grep -oP 'url="\K[^"]+' | head -1 | jk console
+  jk failures --json pipelines/MyProject/main/123 | jq -r '.[0].url' | jk console
 
 «b:Tip:»
   Run «c:jk failures <build>» to see all failed nodes with URLs,
@@ -274,7 +274,7 @@ or restart a Declarative Pipeline from a specific stage.
 	"schema": `
 «b:jk schema»
 
-Output JSON Schema (draft-07) for each command's «c:--json» output.
+Output JSON Schema for each command's «c:--json» output.
 
 «b:Usage:»
   jk schema
@@ -300,7 +300,8 @@ Sends system notifications when builds fail and displays a live status.
   --help, -h         Show this help
 
 «b:Keyboard Controls:»
-  «c:c»    Copy latest failure (smart XML) to clipboard
+  «c:↑/↓» or «c:k/j»   Select a failure
+  «c:c»    Copy the selected failure (smart XML) to clipboard
   «c:r»    Refresh immediately
   «c:q»    Quit
 

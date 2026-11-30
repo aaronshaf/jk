@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -16,7 +17,13 @@ import (
 	"github.com/aaronshaf/jk/internal/config"
 )
 
-const requestTimeout = 30 * time.Second
+// Timeouts bound connection setup and the wait for response headers. The body
+// is not time-limited so large console logs can finish; callers cancel through
+// the request context.
+const (
+	dialTimeout   = 10 * time.Second
+	headerTimeout = 30 * time.Second
+)
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 
@@ -24,13 +31,14 @@ func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 type Client struct {
 	baseURL    string
 	authHeader string
+	userAgent  string
 	http       *http.Client
 	noRedirect *http.Client
 }
 
 // NewClient builds a Client from config. It fails with a config error if the
 // URL or credentials are missing.
-func NewClient(cfg *config.Config) (*Client, error) {
+func NewClient(cfg *config.Config, userAgent string) (*Client, error) {
 	base, err := cfg.JenkinsURL()
 	if err != nil {
 		return nil, err
@@ -39,20 +47,32 @@ func NewClient(cfg *config.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewClientWith(base, auth, nil), nil
+	c := NewClientWith(base, auth, nil)
+	c.userAgent = userAgent
+	return c, nil
+}
+
+func defaultTransport() http.RoundTripper {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext
+	t.ResponseHeaderTimeout = headerTimeout
+	return t
 }
 
 // NewClientWith builds a Client from explicit values. A nil transport uses
 // the default.
 func NewClientWith(baseURL, authHeader string, transport http.RoundTripper) *Client {
+	if transport == nil {
+		transport = defaultTransport()
+	}
 	return &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		authHeader: authHeader,
-		http:       &http.Client{Timeout: requestTimeout, Transport: transport},
+		userAgent:  "jk",
+		http:       &http.Client{Transport: transport},
 		// POSTs must not follow redirects: Go would silently turn them into
 		// GETs, and a redirect to /login means the request was rejected.
 		noRedirect: &http.Client{
-			Timeout:   requestTimeout,
 			Transport: transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
@@ -77,6 +97,7 @@ func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Res
 		return nil, url, apperr.Wrap(apperr.KindNetwork, err, "Failed to build request: %v", err)
 	}
 	req.Header.Set("Authorization", c.authHeader)
+	req.Header.Set("User-Agent", c.userAgent)
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
@@ -159,6 +180,17 @@ func (c *Client) Post(ctx context.Context, path string) error {
 		loc := schemeHost.ReplaceAllString(resp.Header.Get("Location"), "")
 		if loginRedirect.MatchString(loc) {
 			return &apperr.Error{Kind: apperr.KindAuth, Message: "Authentication failed: redirected to login page. Check your username and API token.", URL: url, StatusCode: resp.StatusCode}
+		}
+		// Jenkins answers an accepted action with 302 or 303. A permanent or
+		// method-preserving redirect means the base URL is wrong (for example
+		// http where the server wants https) and nothing was done.
+		if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusSeeOther {
+			return &apperr.Error{
+				Kind:       apperr.KindNetwork,
+				Message:    fmt.Sprintf("Jenkins redirected the request (HTTP %d) to %s; check jenkinsUrl in your config", resp.StatusCode, resp.Header.Get("Location")),
+				URL:        url,
+				StatusCode: resp.StatusCode,
+			}
 		}
 		return nil
 	}

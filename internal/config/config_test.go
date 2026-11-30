@@ -167,3 +167,78 @@ func TestEnvAuthResolution(t *testing.T) {
 		t.Error("missing URL should fail")
 	}
 }
+
+func TestValidateBaseURL(t *testing.T) {
+	good := []string{"https://jenkins.example.com", "http://localhost:8080", "https://host/jenkins", "https://host/a/b/"}
+	for _, u := range good {
+		if err := ValidateBaseURL(u); err != nil {
+			t.Errorf("%q rejected: %v", u, err)
+		}
+	}
+	bad := map[string]string{
+		"jenkins.example.com":      "must start with",
+		"ftp://x":                  "must start with",
+		"https://":                 "include a host",
+		"https://bob:hunter2@host": "remove the credentials",
+		"https://host/?token=abc":  "query strings",
+		"https://host/#frag":       "query strings",
+		"":                         "must start with",
+	}
+	for u, want := range bad {
+		err := ValidateBaseURL(u)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", u, err, want)
+		}
+		if err != nil && strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%q: error leaks the password: %v", u, err)
+		}
+	}
+}
+
+func TestEnvJenkinsURLIsValidated(t *testing.T) {
+	isolate(t)
+	t.Setenv("JENKINS_URL", "jenkins.example.com")
+	_, err := (&Config{Auth: Auth{Type: "env"}}).JenkinsURL()
+	if apperr.ExitCode(err) != apperr.ExitConfig || !strings.Contains(err.Error(), "JENKINS_URL") {
+		t.Errorf("err = %v", err)
+	}
+	t.Setenv("JENKINS_URL", "https://bob:pw@host")
+	if _, err := (&Config{Auth: Auth{Type: "env"}}).JenkinsURL(); err == nil || strings.Contains(err.Error(), "pw") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestWriteIsAtomicAndLeavesNoTempFiles(t *testing.T) {
+	isolate(t)
+	if err := Write(New("https://j.example.com", "u", "t")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(New("https://k.example.com", "u", "t")); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(Dir(nil))
+	if len(entries) != 1 || entries[0].Name() != "config.json" {
+		t.Errorf("config dir = %v", entries)
+	}
+	c, err := Read(nil)
+	if err != nil || c.JenkinsURLValue != "https://k.example.com" {
+		t.Errorf("Read = %+v, %v", c, err)
+	}
+}
+
+func TestReadWarnsWhenConfigIsReadableByOthers(t *testing.T) {
+	isolate(t)
+	if err := Write(New("https://j.example.com", "u", "t")); err != nil {
+		t.Fatal(err)
+	}
+	var w bytes.Buffer
+	if _, err := Read(&w); err != nil || w.Len() != 0 {
+		t.Fatalf("0600 file: err=%v warning=%q", err, w.String())
+	}
+	if err := os.Chmod(Path(nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(&w); err != nil || !strings.Contains(w.String(), "chmod 600") {
+		t.Errorf("err=%v warning=%q", err, w.String())
+	}
+}

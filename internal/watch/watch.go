@@ -47,12 +47,15 @@ type pipeline struct {
 	name      string
 	highWater int
 	primed    bool
+	lastErr   string
+	lastCause error
 }
 
 // PipelineView is the display state of one watched pipeline.
 type PipelineView struct {
 	Name      string
 	HighWater int
+	Err       string
 }
 
 // Snapshot is a consistent copy of the state for rendering.
@@ -116,7 +119,29 @@ func (w *Watcher) Init(ctx context.Context, locators []string) ([]string, error)
 	if _, err := w.fetch(ctx, initialBuilds, false); err != nil {
 		return invalid, err
 	}
-	return invalid, nil
+	return invalid, w.initError()
+}
+
+// initError reports a failure that retrying will not fix, such as bad
+// credentials or a pipeline that does not exist, when no pipeline could be
+// read. A plain network outage is tolerated: polling keeps trying.
+func (w *Watcher) initError() error {
+	var first error
+	for _, p := range w.pipelines {
+		if p.lastCause == nil {
+			return nil
+		}
+		if first == nil {
+			first = p.lastCause
+		}
+	}
+	if e, ok := apperr.As(first); ok && e.Kind == apperr.KindNetwork && e.StatusCode != 404 {
+		return nil
+	}
+	if _, ok := apperr.As(first); !ok {
+		return nil
+	}
+	return first
 }
 
 // Poll fetches recent builds and returns failures that are new since the last
@@ -137,8 +162,14 @@ func (w *Watcher) fetch(ctx context.Context, limit int, notify bool) ([]Failure,
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			w.mu.Lock()
+			p.lastErr, p.lastCause = err.Error(), err
+			w.mu.Unlock()
 			continue
 		}
+		w.mu.Lock()
+		p.lastErr, p.lastCause = "", nil
+		w.mu.Unlock()
 		found := w.scan(ctx, p, builds)
 		if p.primed {
 			alerts = append(alerts, found...)
@@ -277,7 +308,7 @@ func (w *Watcher) Snapshot() Snapshot {
 		Polled:    w.polled,
 	}
 	for _, p := range w.pipelines {
-		s.Pipelines = append(s.Pipelines, PipelineView{Name: p.name, HighWater: p.highWater})
+		s.Pipelines = append(s.Pipelines, PipelineView{Name: p.name, HighWater: p.highWater, Err: p.lastErr})
 	}
 	if w.clock.Now().Before(w.messageEnd) {
 		s.Message = w.message

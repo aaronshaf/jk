@@ -2,8 +2,10 @@ package output
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/aaronshaf/jk/internal/jenkins"
 )
@@ -12,13 +14,33 @@ const xmlHeader = `<?xml version="1.0" encoding="UTF-8"?>`
 
 var xmlEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 
+var ansiEscape = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
+
+// sanitizeXML removes what XML 1.0 cannot carry: ANSI escape sequences, other
+// control characters (tab, newline and carriage return stay) and invalid UTF-8.
+func sanitizeXML(s string) string {
+	s = ansiEscape.ReplaceAllString(s, "")
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\t' || r == '\n' || r == '\r':
+			return r
+		case r < 0x20 || r == 0x7f || r == 0xFFFE || r == 0xFFFF:
+			return -1
+		}
+		return r
+	}, s)
+}
+
 // EscapeXML escapes the five XML special characters.
-func EscapeXML(s string) string { return xmlEscaper.Replace(s) }
+func EscapeXML(s string) string { return xmlEscaper.Replace(sanitizeXML(s)) }
 
 // cdata wraps text in a CDATA section, splitting any "]]>" so the output stays
 // well-formed.
 func cdata(s string) string {
-	return "<![CDATA[" + strings.ReplaceAll(s, "]]>", "]]]]><![CDATA[>") + "]]>"
+	return "<![CDATA[" + strings.ReplaceAll(sanitizeXML(s), "]]>", "]]]]><![CDATA[>") + "]]>"
 }
 
 func num(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
@@ -98,7 +120,7 @@ func FailuresXML(failures []jenkins.FailureReport, o FailuresXMLOptions) string 
 				"          <result>"+EscapeXML(f.Result)+"</result>",
 				"          <url>"+EscapeXML(f.URL)+"</url>")
 			if f.ConsoleOutput != nil && *f.ConsoleOutput != "" {
-				l = append(l, "          <consoleOutput>"+"<![CDATA[", strings.ReplaceAll(*f.ConsoleOutput, "]]>", "]]]]><![CDATA[>"), "]]></consoleOutput>")
+				l = append(l, "          <consoleOutput>"+"<![CDATA[", strings.ReplaceAll(sanitizeXML(*f.ConsoleOutput), "]]>", "]]]]><![CDATA[>"), "]]></consoleOutput>")
 			}
 			l = append(l, "        </node>")
 		}
@@ -145,6 +167,13 @@ func ActionXML(r ActionResult) string {
 	if r.Status == "ok" {
 		return xmlHeader + "\n" + fmt.Sprintf(`<result status="ok" action="%s"/>`, r.Action)
 	}
-	return xmlHeader + "\n" + fmt.Sprintf(`<result status="error" action="%s">`, r.Action) +
-		"\n  <message>" + EscapeXML(r.Message) + "</message>\n</result>"
+	out := xmlHeader + "\n" + fmt.Sprintf(`<result status="error" action="%s">`, r.Action) +
+		"\n  <message>" + EscapeXML(r.Message) + "</message>"
+	if r.URL != "" {
+		out += "\n  <url>" + EscapeXML(r.URL) + "</url>"
+	}
+	if r.Cause != "" {
+		out += "\n  <cause>" + EscapeXML(r.Cause) + "</cause>"
+	}
+	return out + "\n</result>"
 }
