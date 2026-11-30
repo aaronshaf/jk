@@ -1,6 +1,6 @@
 # ADR 0016: Rewrite jk in Go
 
-Status: accepted
+Status: accepted. Supersedes 0001 (Effect), 0002 (Bun), 0004 (arg parser) and 0005 (Effect Schema).
 
 ## Context
 
@@ -14,8 +14,9 @@ Rewrite jk in Go as a single static binary. Ship it as v1.0.0, a deliberate brea
 - Install with `go install github.com/aaronshaf/jk/cmd/jk@latest`. Release archives and a
   Homebrew tap can be added later without code changes.
 - `--json`, `--xml` and human output are byte-for-byte identical to the TypeScript version for
-  every success path. `internal/cli/parity_test.go` runs both implementations against the same
-  fake Jenkins (`JK_PARITY=1 go test ./internal/cli -run Parity`).
+  every success path. Before v1.0.0 a test ran both implementations against the same fake Jenkins
+  (46 cases) and the locator parser was checked against a recorded corpus
+  (`testdata/locator_corpus.json`, still replayed in CI).
 - The config file (`~/.config/jk/config.json`) is unchanged, so no migration is needed.
 - The npm package and its TypeScript library API are retired.
 
@@ -38,5 +39,4 @@ Rewrite jk in Go as a single static binary. Ship it as v1.0.0, a deliberate brea
 
 - One binary per platform, no runtime. Cross-compiles with `CGO_ENABLED=0`.
 - Scripts that depended on exit code 1 for config or usage errors must update.
-- The TypeScript sources stay in the repository until the first Go release is tagged, then
-  are removed in a follow-up so the parity test keeps a reference implementation until then.
+- The TypeScript sources were removed after v1.0.0 was tagged. They remain in git history.
