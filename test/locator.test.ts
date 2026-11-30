@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { parseLocator, parseNodeUrl, parseJobLocator, buildRunsApiPath, buildClassicStopPath, buildReplayPath, buildClassicRestartStagePath } from "../src/lib/jenkins/locator.ts";
+import { parseLocator, parseNodeUrl, parseJobLocator, buildRunsApiPath, buildNodesApiPath, buildClassicStopPath, buildReplayPath, buildClassicRestartStagePath } from "../src/lib/jenkins/locator.ts";
 
 describe("parseLocator", () => {
   test("parses job URL format", () => {
@@ -139,6 +139,45 @@ describe("parseJobLocator", () => {
     expect(() =>
       Effect.runSync(parseJobLocator("invalid-format"))
     ).toThrow(/Invalid job locator format/);
+  });
+});
+
+describe("URL-encoded and spaced job names", () => {
+  test("decodes %20 in job URL", () => {
+    const result = Effect.runSync(
+      parseLocator(
+        "https://jenkins.example.com/job/Team%20Apps/job/sample_job/43/"
+      )
+    );
+    expect(result).toEqual({
+      path: "pipelines/Team Apps/sample_job",
+      buildNumber: 43,
+    });
+  });
+
+  test("round-trips through the pipeline path form", () => {
+    const result = Effect.runSync(
+      parseLocator("pipelines/Team Apps/sample_job/43")
+    );
+    expect(result.path).toBe("pipelines/Team Apps/sample_job");
+  });
+
+  test("re-encodes spaces in API paths", () => {
+    const info = { path: "pipelines/Team Apps/sample_job", buildNumber: 43 };
+    expect(buildNodesApiPath(info)).toBe(
+      "/blue/rest/organizations/jenkins/pipelines/Team%20Apps/sample_job/runs/43/nodes/"
+    );
+  });
+
+  test("rejects encoded path traversal and slashes", () => {
+    expect(() => Effect.runSync(parseLocator("https://j/job/%2e%2e/job/x/1/"))).toThrow();
+    expect(() => Effect.runSync(parseLocator("https://j/job/a%2Fb/1/"))).toThrow();
+  });
+
+  test("decodes %20 in job locator", () => {
+    expect(
+      Effect.runSync(parseJobLocator("https://j/job/Team%20Apps/job/x/")).path
+    ).toBe("pipelines/Team Apps/x");
   });
 });
 
