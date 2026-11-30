@@ -35,8 +35,8 @@ type corpusEntry struct {
 	} `json:"node"`
 }
 
-// The corpus is produced by scripts/gen-locator-corpus.ts from the TypeScript
-// implementation, so this test pins Go to the legacy parser.
+// The corpus was recorded from the v0.x TypeScript implementation, so this test
+// pins Go to the legacy parser.
 func TestLocatorCorpusMatchesTypeScript(t *testing.T) {
 	raw, err := os.ReadFile("../../testdata/locator_corpus.json")
 	if err != nil {

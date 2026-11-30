@@ -9,7 +9,7 @@ import (
 )
 
 // JSON marshals v with 2-space indentation and no HTML escaping, matching the
-// previous TypeScript implementation.
+// v0.x TypeScript implementation.
 func JSON(v any) string {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

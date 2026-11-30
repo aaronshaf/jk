@@ -1,13 +1,7 @@
-# Dependencies
-node_modules/
-
 # Build output
+/jk
 dist/
-*.tsbuildinfo
-
-# Bun
-.bun/
-bun.lockb
+cover.out
 
 # Environment
 .env

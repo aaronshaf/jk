@@ -1,8 +1,8 @@
 # Development
 
-jk is a Go CLI (module `github.com/aaronshaf/jk`). The TypeScript implementation under `src/` is
-the legacy reference until the first Go release is tagged; see
-[ADR 0016](docs/adr/0016-rewrite-in-go.md).
+jk is a Go CLI (module `github.com/aaronshaf/jk`). It replaced a TypeScript implementation in
+v1.0.0; see [ADR 0016](docs/adr/0016-rewrite-in-go.md). The v0.x TypeScript sources are in git
+history (tag `v1.0.0^`).
 
 ## Layout
 
@@ -16,7 +16,7 @@ internal/cli/       cobra commands, help text, embedded JSON schema
 internal/watch/     poll and diff logic for `jk watch`
 internal/platform/  clipboard and notifications
 internal/fakejenkins/  in-memory Jenkins for tests (synthetic data only)
-testdata/           locator corpus generated from the TypeScript parser
+testdata/           locator corpus recorded from the v0.x TypeScript parser
 ```
 
 ## Common tasks
@@ -35,11 +35,9 @@ Version at build time: `go build -ldflags "-X github.com/aaronshaf/jk/internal/c
 
 - `internal/cli` tests drive `Execute` against `internal/fakejenkins` and assert stdout, stderr and
   exit codes. Add a case there for every new flag or error path.
-- `internal/jenkins/locator_test.go` replays `testdata/locator_corpus.json`. Regenerate it from the
-  TypeScript parser with `bun scripts/gen-locator-corpus.ts > testdata/locator_corpus.json` only
-  when you intend to change locator behavior.
-- Parity with the TypeScript CLI (needs `bun install`):
-  `JK_PARITY=1 go test ./internal/cli -run Parity`
+- `internal/jenkins/locator_test.go` replays `testdata/locator_corpus.json`, recorded from the v0.x
+  TypeScript parser. Add cases by hand; change expectations only when you intend to change locator
+  behavior.
 - `internal/cli/schema.json` is the output of `jk schema` and must be updated by hand when a
   `--json` shape changes, together with the structs in `internal/output`.
 

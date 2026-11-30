@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One Linux job per PR: build, vet, tests with the race detector, the TS parity
-  # check and cross-compiles share one checkout, one Go setup and one build cache.
+  # One Linux job per PR: vet, tests with the race detector and cross-compiles share
+  # one checkout, one Go setup and one build cache.
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -28,10 +28,6 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race -count=1 ./...
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - name: Compare Go output with the TypeScript implementation
-        run: JK_PARITY=1 go test -count=1 -run Parity ./internal/cli/
       - name: Cross-compile
         run: |
           for target in darwin/arm64 linux/arm64 windows/amd64; do
