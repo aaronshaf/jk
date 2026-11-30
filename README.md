@@ -1,14 +1,14 @@
 # jk
 
-Fast, API-driven Jenkins CLI for inspecting builds and failures. Built with Bun, TypeScript, and Effect.
+Fast, API-driven Jenkins CLI for inspecting builds and failures. A single static Go binary.
 
 Inspired by prior CLI work done by Evan Battaglia.
 
 ## Quick Start
 
 ```bash
-# 1. Install jk
-bun install -g @aaronshaf/jk
+# 1. Install jk (needs Go 1.23 or newer; make sure $(go env GOPATH)/bin is on your PATH)
+go install github.com/aaronshaf/jk/cmd/jk@latest
 
 # 2. Configure your Jenkins server
 jk setup
@@ -25,18 +25,18 @@ jk failures --smart --xml https://jenkins.example.com/job/MyProject/123/ | pbcop
 
 ## Installation
 
-**Prerequisites:** [Bun runtime](https://bun.sh) v1.0.0 or later
-
 ```bash
-# Install Bun (if not already installed)
-curl -fsSL https://bun.sh/install | bash
-
-# Install jk globally
-bun install -g @aaronshaf/jk
-
-# Configure Jenkins credentials
+go install github.com/aaronshaf/jk/cmd/jk@latest
+jk --version
 jk setup
 ```
+
+`go install` compiles on your machine, so macOS Gatekeeper never quarantines the binary.
+Make sure `$(go env GOPATH)/bin` is on your `PATH`.
+
+**Upgrading from the npm/Bun version (v0.x):** config is unchanged. See
+[ADR 0016](docs/adr/0016-rewrite-in-go.md) for breaking changes. The main one: exit codes now
+follow [ADR 0015](docs/adr/0015-exit-codes-for-scripting.md) everywhere and unknown flags are errors.
 
 **Getting a Jenkins API Token:**
 1. Log in to Jenkins in your browser
@@ -153,140 +153,18 @@ jk watch --quiet https://jenkins.example.com/job/MyProject/
 - Press `c` to copy failure details (same as `jk failures --smart --xml`)
 - Only alerts on NEW failures (after watch starts)
 
-## Programmatic Usage
+## Exit Codes
 
-You can also use `jk` as a library in your Node.js or Bun projects:
-
-```bash
-# Install as a dependency
-bun add @aaronshaf/jk
-# or
-npm install @aaronshaf/jk
-```
-
-### Basic Example
-
-```typescript
-import { Effect } from "effect";
-import { createJenkinsClient, createBuildOperations, readConfig } from "@aaronshaf/jk";
-
-const program = Effect.gen(function* () {
-  // Load config from ~/.config/jk/config.json
-  const config = yield* readConfig();
-
-  // Create client and operations
-  const client = yield* createJenkinsClient(config);
-  const operations = createBuildOperations(client, config);
-
-  // Get build nodes
-  const nodes = yield* operations.getBuildNodes("pipelines/MyProject/main/123");
-
-  console.log(`Found ${nodes.length} nodes`);
-
-  // Get failed nodes
-  const failures = yield* operations.getFailedNodes("pipelines/MyProject/main/123");
-  console.log(`${failures.length} failures found`);
-});
-
-// Run the program
-Effect.runPromise(program).catch(console.error);
-```
-
-### Advanced Example with Error Handling
-
-```typescript
-import { Effect, pipe } from "effect";
-import {
-  createJenkinsClient,
-  createBuildOperations,
-  readConfig,
-  type FailureReport
-} from "@aaronshaf/jk";
-
-const analyzeFailures = (locator: string) =>
-  Effect.gen(function* () {
-    const config = yield* readConfig();
-    const client = yield* createJenkinsClient(config);
-    const operations = createBuildOperations(client, config);
-
-    // Get failure report with console output (recursive by default)
-    const failures: FailureReport[] = yield* operations.getFailureReportRecursive(
-      locator,
-      true // include full console output
-    );
-
-    // Process failures
-    for (const failure of failures) {
-      console.log(`\n${failure.displayName} (${failure.pipeline}/${failure.buildNumber})`);
-      console.log(`URL: ${failure.url}`);
-      if (failure.consoleOutput) {
-        const errorLines = failure.consoleOutput
-          .split('\n')
-          .filter(line => /error|fail|exception/i.test(line));
-        console.log(`Errors: ${errorLines.length} lines`);
-      }
-    }
-
-    return failures;
-  });
-
-// Run with error handling
-pipe(
-  analyzeFailures("pipelines/MyProject/main/456"),
-  Effect.catchAll((error) =>
-    Effect.sync(() => {
-      if (error._tag === "BuildNotFoundError") {
-        console.error("Build not found:", error.message);
-      } else if (error._tag === "AuthenticationError") {
-        console.error("Authentication failed:", error.message);
-      } else {
-        console.error("Error:", error.message);
-      }
-      process.exit(1);
-    })
-  ),
-  Effect.runPromise
-);
-```
-
-### Available Exports
-
-```typescript
-// Main exports
-import {
-  // Client
-  createJenkinsClient,
-  type JenkinsHttpClient,
-
-  // Operations
-  createBuildOperations,
-  type BuildOperations,
-
-  // Configuration
-  readConfig,
-  writeConfig,
-  createDefaultConfig,
-  type Config,
-
-  // Types
-  type BuildNode,
-  type FailureReport,
-  type PipelineInfo,
-
-  // Errors
-  NetworkError,
-  AuthenticationError,
-  BuildNotFoundError,
-  type AppError,
-} from "@aaronshaf/jk";
-
-// Subpath exports
-import { parseLocator } from "@aaronshaf/jk/jenkins";
-import { getConfigPath } from "@aaronshaf/jk/config";
-import { ValidationError } from "@aaronshaf/jk/effects";
-```
-
-See the [TypeScript declarations](./src/lib/index.ts) for the complete API.
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Failures found (`jk failures`) |
+| 2 | Configuration error (run `jk setup`) |
+| 3 | Authentication error |
+| 4 | Network error |
+| 5 | Build or node not found |
+| 64 | Invalid usage or locator |
+| 70 | Internal error |
 
 ## Key Features
 
@@ -357,16 +235,8 @@ jk failures --tail 200 --xml pipelines/MyProject/main/456
 
 ## Upgrading
 
-To upgrade jk to the latest version:
-
 ```bash
-bun update -g @aaronshaf/jk
-```
-
-After upgrading, you may want to review new configuration options:
-
-```bash
-jk setup  # Review and update your configuration
+go install github.com/aaronshaf/jk/cmd/jk@latest
 ```
 
 ## License

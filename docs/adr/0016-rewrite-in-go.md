@@ -1,0 +1,42 @@
+# ADR 0016: Rewrite jk in Go
+
+Status: accepted
+
+## Context
+
+jk was a TypeScript CLI that needed Bun or Node and a global npm install. It is a thin
+REST client, so the runtime added install friction and no capability.
+
+## Decision
+
+Rewrite jk in Go as a single static binary. Ship it as v1.0.0, a deliberate breaking release.
+
+- Install with `go install github.com/aaronshaf/jk/cmd/jk@latest`. Release archives and a
+  Homebrew tap can be added later without code changes.
+- `--json`, `--xml` and human output are byte-for-byte identical to the TypeScript version for
+  every success path. `internal/cli/parity_test.go` runs both implementations against the same
+  fake Jenkins (`JK_PARITY=1 go test ./internal/cli -run Parity`).
+- The config file (`~/.config/jk/config.json`) is unchanged, so no migration is needed.
+- The npm package and its TypeScript library API are retired.
+
+## Intentional breaking changes
+
+| Area | Before | Now |
+| --- | --- | --- |
+| Exit codes | Everything before the command ran exited 1 | ADR 0015 is enforced everywhere: 2 config, 3 auth, 4 network, 5 not found, 64 usage, 70 internal. `jk failures` still exits 1 when it finds failures. |
+| Flags | Unknown flags and bad values were silently ignored | Strict parsing. Unknown flags, bad values and conflicting `--json`/`--xml`/`--format` exit 64. |
+| `--grep` | JavaScript regex with a heuristic ReDoS check | RE2 (linear time, no lookarounds or backreferences). The heuristic check is gone. Patterns over 200 characters are still rejected. |
+| `jk failures --tail/--grep/--smart` | Console output fetched but hidden in human mode | Shown in human mode too. |
+| `jk build --xml` | A node with `durationInMillis: null` printed `<durationInMillis>null</durationInMillis>` | The element is omitted. |
+| CDATA | `]]>` in console output or commit messages broke the XML | Split across two CDATA sections. |
+| `jk watch pipelines/...` | Failed node names were empty (trailing-slash locator) | Fixed. |
+| Piped stdin | Always read at startup, even when unused | Read only when no locator argument is given. The `echo 123 \| jk build` example in the help never worked and is removed. |
+| Color | Based on stdout only | Per stream, and `NO_COLOR` is honored. |
+| `XDG_CONFIG_HOME` | A sibling like `/home/bob-evil` passed the "inside home" check for `/home/bob` | Path-boundary check. |
+
+## Consequences
+
+- One binary per platform, no runtime. Cross-compiles with `CGO_ENABLED=0`.
+- Scripts that depended on exit code 1 for config or usage errors must update.
+- The TypeScript sources stay in the repository until the first Go release is tagged, then
+  are removed in a follow-up so the parity test keeps a reference implementation until then.

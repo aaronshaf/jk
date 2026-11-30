@@ -1,0 +1,395 @@
+package cli
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/aaronshaf/jk/internal/apperr"
+	"github.com/aaronshaf/jk/internal/jenkins"
+	"github.com/aaronshaf/jk/internal/output"
+)
+
+// formatFlags are shared by commands with structured output.
+type formatFlags struct {
+	json   bool
+	xml    bool
+	format string
+}
+
+func addFormatFlags(cmd *cobra.Command, f *formatFlags, withFormat bool) {
+	cmd.Flags().BoolVar(&f.json, "json", false, "Output as JSON")
+	cmd.Flags().BoolVar(&f.xml, "xml", false, "Output as XML")
+	if withFormat {
+		cmd.Flags().StringVar(&f.format, "format", "", "Output format: json or xml")
+		cmd.MarkFlagsMutuallyExclusive("json", "xml", "format")
+	} else {
+		cmd.MarkFlagsMutuallyExclusive("json", "xml")
+	}
+}
+
+// resolve returns "json", "xml" or "human".
+func (f formatFlags) resolve() (string, error) {
+	switch {
+	case f.format == "json" || f.json:
+		return "json", nil
+	case f.format == "xml" || f.xml:
+		return "xml", nil
+	case f.format == "":
+		return "human", nil
+	}
+	return "", apperr.New(apperr.KindUsage, "Invalid --format %q: expected json or xml", f.format)
+}
+
+func newBuildCmd(env *Env) *cobra.Command {
+	var f formatFlags
+	cmd := &cobra.Command{
+		Use:   "build <build>",
+		Short: "Show build information and status",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			verbose, _ := cmd.Flags().GetBool("verbose")
+			locator, err := env.locator(cmd.Context(), args, "build", "build")
+			if err != nil {
+				return err
+			}
+			mode, err := f.resolve()
+			if err != nil {
+				return err
+			}
+			ops, err := env.operations()
+			if err != nil {
+				return err
+			}
+			nodes, err := ops.BuildNodes(cmd.Context(), locator)
+			if err != nil {
+				return err
+			}
+			env.printBuild(nodes, mode, verbose)
+			return nil
+		},
+	}
+	addFormatFlags(cmd, &f, false)
+	return cmd
+}
+
+func (e *Env) printBuild(nodes []jenkins.BuildNode, mode string, verbose bool) {
+	s := e.outStyle()
+	switch {
+	case mode == "xml":
+		e.println(output.NodesXML(nodes))
+		return
+	case mode == "json":
+		e.println(output.NodesJSON(nodes))
+		return
+	case len(nodes) == 0:
+		e.println(s.Yellow("No nodes found for this build."))
+		return
+	}
+
+	e.println(s.Bold("\nBuild Information:\n"))
+	failed, succeeded := 0, 0
+	for _, n := range nodes {
+		label := "UNKNOWN"
+		if n.State != nil {
+			label = *n.State
+		}
+		if n.Result != nil && (*n.Result == "SUCCESS" || *n.Result == "FAILURE" || *n.Result == "UNSTABLE") {
+			label = *n.Result
+		}
+		fmt.Fprintf(e.Stdout, "  %s %s - %s\n", s.Colored(n.Result, output.StatusIcon(n.Result)), n.DisplayName, s.Colored(n.Result, label))
+		if verbose {
+			state := "UNKNOWN"
+			if n.State != nil {
+				state = *n.State
+			}
+			e.println(s.Gray("     ID: " + n.ID))
+			e.println(s.Gray("     State: " + state))
+			if n.DurationInMillis != nil && *n.DurationInMillis != 0 {
+				e.println(s.Gray("     Duration: " + output.FormatDuration(*n.DurationInMillis)))
+			}
+		}
+		if n.Result != nil {
+			switch *n.Result {
+			case "FAILURE":
+				failed++
+			case "SUCCESS":
+				succeeded++
+			}
+		}
+	}
+	e.println("")
+	e.println(s.Bold("Summary:"))
+	fmt.Fprintf(e.Stdout, "  Total nodes: %d\n", len(nodes))
+	fmt.Fprintf(e.Stdout, "  %s %d\n", s.Green("Successful:"), succeeded)
+	fmt.Fprintf(e.Stdout, "  %s %d\n", s.Red("Failed:"), failed)
+	e.println("")
+}
+
+func newBuildsCmd(env *Env) *cobra.Command {
+	var f formatFlags
+	var limit int
+	var urls bool
+	cmd := &cobra.Command{
+		Use:   "builds <job>",
+		Short: "List recent builds for a job",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			verbose, _ := cmd.Flags().GetBool("verbose")
+			locator, err := env.locator(cmd.Context(), args, "job", "builds")
+			if err != nil {
+				return err
+			}
+			mode, err := f.resolve()
+			if err != nil {
+				return err
+			}
+			if limit < 1 {
+				return apperr.New(apperr.KindUsage, "--limit must be a positive number")
+			}
+			if limit > 100 {
+				env.warn("Warning: Limit capped at 100 to prevent excessive API calls\n")
+				limit = 100
+			}
+			ops, err := env.operations()
+			if err != nil {
+				return err
+			}
+			builds, err := ops.Builds(cmd.Context(), locator, limit)
+			if err != nil {
+				return err
+			}
+			env.printBuilds(builds, mode, verbose, urls)
+			return nil
+		},
+	}
+	addFormatFlags(cmd, &f, true)
+	cmd.Flags().IntVar(&limit, "limit", 5, "Number of builds to show (max 100)")
+	cmd.Flags().BoolVar(&urls, "urls", false, "Output only URLs, one per line")
+	return cmd
+}
+
+func (e *Env) printBuilds(builds []jenkins.BuildSummary, mode string, verbose, urls bool) {
+	s := e.outStyle()
+	if urls {
+		for _, b := range builds {
+			e.println(b.Links.Self.Href)
+		}
+		return
+	}
+	switch {
+	case mode == "xml":
+		e.println(output.BuildsXML(builds))
+		return
+	case mode == "json":
+		e.println(output.BuildsJSON(builds))
+		return
+	case len(builds) == 0:
+		e.println(s.Yellow("No builds found."))
+		return
+	}
+	e.println(s.Bold("\nRecent Builds:\n"))
+	for _, b := range builds {
+		label := "UNKNOWN"
+		if b.State != nil {
+			label = *b.State
+		}
+		if b.Result != nil && (*b.Result == "SUCCESS" || *b.Result == "FAILURE" || *b.Result == "UNSTABLE") {
+			label = *b.Result
+		}
+		duration := "-"
+		if b.DurationInMillis != nil && *b.DurationInMillis != 0 {
+			duration = output.FormatDuration(*b.DurationInMillis)
+		}
+		fmt.Fprintf(e.Stdout, "  %s #%s  %s  %s\n", s.Colored(b.Result, output.StatusIcon(b.Result)), b.ID, s.Colored(b.Result, label), duration)
+		e.println(s.Gray(fmt.Sprintf("    %s %s", output.IconArrowRight, b.Links.Self.Href)))
+		if verbose && len(b.ChangeSet) > 0 {
+			c := b.ChangeSet[0]
+			e.println(s.Gray(fmt.Sprintf("    %s %s", truncate(c.CommitID, 7), truncate(c.Msg, 50))))
+		}
+	}
+	e.println("")
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
+type failuresFlags struct {
+	formatFlags
+	full, shallow, recursive, smart bool
+	tail                            int
+	grep                            string
+}
+
+func newFailuresCmd(env *Env) *cobra.Command {
+	var f failuresFlags
+	cmd := &cobra.Command{
+		Use:   "failures <build>",
+		Short: "Show failed nodes in a build",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			locator, err := env.locator(cmd.Context(), args, "build", "failures")
+			if err != nil {
+				return err
+			}
+			mode, err := f.resolve()
+			if err != nil {
+				return err
+			}
+			re, err := compileGrep(f.grep)
+			if err != nil {
+				return err
+			}
+			if cmd.Flags().Changed("tail") && f.tail < 1 {
+				return apperr.New(apperr.KindUsage, "--tail must be a positive number")
+			}
+			ops, err := env.operations()
+			if err != nil {
+				return err
+			}
+			wantConsole := f.full || f.tail > 0 || f.grep != "" || f.smart
+			failures, err := ops.FailureReport(cmd.Context(), locator, wantConsole, !f.shallow)
+			if err != nil {
+				return err
+			}
+			for i := range failures {
+				failures[i].ConsoleOutput = filterConsole(failures[i].ConsoleOutput, f, re)
+			}
+			switch mode {
+			case "xml":
+				env.println(output.FailuresXML(failures, output.FailuresXMLOptions{Tail: f.tail, Grep: f.grep, Smart: f.smart}))
+			case "json":
+				env.println(output.FailuresJSON(failures))
+			default:
+				env.println(output.FailuresText(env.outStyle(), failures, wantConsole))
+			}
+			if len(failures) > 0 {
+				return apperr.ErrFailuresFound
+			}
+			return nil
+		},
+	}
+	addFormatFlags(cmd, &f.formatFlags, true)
+	cmd.Flags().BoolVar(&f.full, "full", false, "Include full console output")
+	cmd.Flags().BoolVar(&f.shallow, "shallow", false, "Only inspect the given build (no sub-builds)")
+	cmd.Flags().BoolVarP(&f.recursive, "recursive", "r", false, "Traverse sub-builds (default)")
+	cmd.Flags().IntVar(&f.tail, "tail", 0, "Include the last N console lines")
+	cmd.Flags().StringVar(&f.grep, "grep", "", "Keep console lines matching a regex (case-insensitive)")
+	cmd.Flags().BoolVar(&f.smart, "smart", false, "Last 100 lines plus all error/fail/exception/fatal lines")
+	return cmd
+}
+
+const maxGrepLength = 200
+
+func compileGrep(pattern string) (*regexp.Regexp, error) {
+	if pattern == "" {
+		return nil, nil
+	}
+	if len(pattern) > maxGrepLength {
+		return nil, apperr.New(apperr.KindUsage, "Pattern too long (max %d characters)", maxGrepLength)
+	}
+	re, err := regexp.Compile("(?i)" + pattern)
+	if err != nil {
+		return nil, apperr.New(apperr.KindUsage, "Invalid regex pattern: %v", err)
+	}
+	return re, nil
+}
+
+var smartLine = regexp.MustCompile(`(?i)error|fail|exception|fatal`)
+
+func filterConsole(out *string, f failuresFlags, grep *regexp.Regexp) *string {
+	if out == nil || *out == "" {
+		return out
+	}
+	lines := strings.Split(*out, "\n")
+	var kept []string
+	switch {
+	case f.smart:
+		seen := map[string]bool{}
+		for _, l := range lines {
+			if smartLine.MatchString(l) && !seen[l] {
+				seen[l] = true
+				kept = append(kept, l)
+			}
+		}
+		start := len(lines) - 100
+		if start < 0 {
+			start = 0
+		}
+		for _, l := range lines[start:] {
+			if !seen[l] {
+				seen[l] = true
+				kept = append(kept, l)
+			}
+		}
+	case grep != nil:
+		for _, l := range lines {
+			if grep.MatchString(l) {
+				kept = append(kept, l)
+			}
+		}
+	case f.tail > 0:
+		start := len(lines) - f.tail
+		if start < 0 {
+			start = 0
+		}
+		kept = lines[start:]
+	default:
+		return out
+	}
+	joined := strings.Join(kept, "\n")
+	return &joined
+}
+
+func newConsoleCmd(env *Env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "console <build> <node-id> | <node-url>",
+		Short: "Get console output for a node",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			locator, err := env.locator(cmd.Context(), args, "build or node-url", "console")
+			if err != nil {
+				return err
+			}
+			var info jenkins.PipelineInfo
+			var nodeID string
+			if len(args) > 1 && args[1] != "" {
+				if info, err = jenkins.ParseLocator(locator); err != nil {
+					return err
+				}
+				nodeID = args[1]
+			} else if info, nodeID, err = jenkins.ParseNodeURL(locator); err != nil {
+				return err
+			}
+			ops, err := env.operations()
+			if err != nil {
+				return err
+			}
+			out, err := ops.NodeConsole(cmd.Context(), info, nodeID)
+			if err != nil {
+				return err
+			}
+			env.println(out)
+			return nil
+		},
+	}
+}
+
+func newSchemaCmd(env *Env) *cobra.Command {
+	return &cobra.Command{
+		Use:   "schema",
+		Short: "Output JSON Schema for each command's --json output",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			env.println(strings.TrimRight(string(schemaJSON), "\n"))
+			return nil
+		},
+	}
+}
