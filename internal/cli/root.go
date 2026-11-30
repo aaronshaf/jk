@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"runtime/debug"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -55,6 +57,8 @@ func (e *Env) showHelp(name string) {
 // Execute runs jk and returns the process exit code.
 func Execute(ctx context.Context, args []string, env *Env) int {
 	env.Version = version()
+	out := &errWriter{w: env.Stdout}
+	env.Stdout = out
 	root := newRoot(env)
 	root.SetArgs(args)
 	root.SetOut(env.Stdout)
@@ -62,6 +66,10 @@ func Execute(ctx context.Context, args []string, env *Env) int {
 
 	err := root.ExecuteContext(ctx)
 	if err == nil {
+		if out.err != nil && !errors.Is(out.err, syscall.EPIPE) {
+			fmt.Fprintf(env.Stderr, "Error: could not write output: %v\n", out.err)
+			return apperr.ExitIO
+		}
 		return apperr.ExitOK
 	}
 	var already *reported
@@ -135,4 +143,27 @@ func newHelpCmd(env *Env) *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// errWriter remembers the first write error so a closed or full stdout is not
+// reported as success.
+type errWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (e *errWriter) Write(p []byte) (int, error) {
+	n, err := e.w.Write(p)
+	if err != nil && e.err == nil {
+		e.err = err
+	}
+	return n, err
+}
+
+// Fd lets terminal detection see through the wrapper.
+func (e *errWriter) Fd() uintptr {
+	if f, ok := e.w.(interface{ Fd() uintptr }); ok {
+		return f.Fd()
+	}
+	return ^uintptr(0)
 }

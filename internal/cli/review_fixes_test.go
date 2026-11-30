@@ -153,8 +153,8 @@ func TestLocatorHostMismatchWarns(t *testing.T) {
 func TestWatchFailsFastOnBadCredentialsOrUnknownPipeline(t *testing.T) {
 	newServer(t)
 	r := jk(t, "", "watch", "--no-notify", "pipelines/Proj/typo")
-	r.wantCode(t, apperr.ExitNetwork)
-	r.wantErr(t, "HTTP 404")
+	r.wantCode(t, apperr.ExitNotFound)
+	r.wantErr(t, "Job not found")
 
 	writeConfig(t, strings.Replace(fakeConfig(t), fakejenkinsToken(), "wrong", 1))
 	a := jk(t, "", "watch", "--no-notify", "pipelines/Proj/main")

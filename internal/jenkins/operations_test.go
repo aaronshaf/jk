@@ -97,7 +97,7 @@ func TestOperationErrorMapping(t *testing.T) {
 	if err := ops.Retrigger(ctx, "pipelines/P/a/1", "Stage"); kindOf(err) != apperr.KindNotFound {
 		t.Errorf("Retrigger: %v", err)
 	}
-	if _, err := ops.Builds(ctx, "pipelines/P/a", 5); kindOf(err) != apperr.KindNetwork {
+	if _, err := ops.Builds(ctx, "pipelines/P/a", 5); kindOf(err) != apperr.KindNotFound {
 		t.Errorf("Builds: %v", err)
 	}
 	for name, err := range map[string]error{

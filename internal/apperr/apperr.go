@@ -17,6 +17,7 @@ const (
 	ExitNotFound    = 5
 	ExitUsage       = 64
 	ExitInternal    = 70
+	ExitIO          = 74
 	ExitInterrupted = 130
 )
 
@@ -85,7 +86,8 @@ func ExitCode(err error) int {
 		return ExitConfig
 	case KindAuth:
 		return ExitAuth
-	case KindNetwork:
+	case KindNetwork, KindValidation:
+		// A response jk cannot understand is a server-side problem, not a jk bug.
 		return ExitNetwork
 	case KindNotFound:
 		return ExitNotFound

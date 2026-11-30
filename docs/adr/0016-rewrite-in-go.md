@@ -39,6 +39,13 @@ Rewrite jk in Go as a single static binary. Ship it as v1.0.0, a deliberate brea
 | POST redirects | Any non-login redirect counted as success | Only 302/303; 301/307/308 are errors that point at `jenkinsUrl`. |
 | `jk watch` | Auth failures and unknown pipelines were hidden | Startup fails when no pipeline can be read for a non-network reason; per-pipeline errors are shown. |
 | Timeouts | One 30s limit that also covered downloading the body | 10s connect and 30s to first byte; bodies are limited only by Ctrl-C. |
+| `jk watch` alerts | A build still running at poll time raised a watermark, so its later failure never alerted | Finished builds are tracked individually; running builds are rechecked each poll, and builds that finish out of order are not lost. |
+| `--tail N`, `--smart` | The final newline counted as a line; `--smart` deduplicated repeated lines in the tail and hoisted error lines to the top | Real line counts; `--smart` is the last 100 lines in order, preceded by earlier error lines. |
+| Server strings in human output | Printed raw, so escape sequences in job or stage names reached the terminal | Escape sequences and control characters are stripped in human output. `jk console` stays raw. |
+| Response handling | A stalled body hung forever; responses had no size limit | 60s without data aborts the request; JSON is capped at 64 MB and logs at 256 MB. |
+| Redirects | Credentials followed a GET redirect to another port or from https to http | Credentials stay on their origin; https to http redirects are refused. |
+| Exit codes | An unreadable server response exited 70; `builds` on a missing job exited 4 | 4 and 5. A write error on stdout exits 74. |
+| Missing node log | One 404 log aborted the whole `failures` report | The node is listed without console output. |
 | Color | Based on stdout only | Per stream, and `NO_COLOR` is honored. |
 | `XDG_CONFIG_HOME` | A sibling like `/home/bob-evil` passed the "inside home" check for `/home/bob` | Path-boundary check. |
 

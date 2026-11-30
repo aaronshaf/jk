@@ -29,9 +29,9 @@ func Render(s Snapshot, o RenderOptions) string {
 	}
 	l = append(l, st.Bold(fmt.Sprintf("Watching %d pipeline%s (polling every %ds)", len(s.Pipelines), plural, int(o.Interval/time.Second))))
 	for _, p := range s.Pipelines {
-		l = append(l, fmt.Sprintf("  %s %s %s", st.Cyan("•"), p.Name, st.Gray(fmt.Sprintf("(last: #%d)", p.HighWater))))
+		l = append(l, fmt.Sprintf("  %s %s %s", st.Cyan("•"), output.CleanLine(p.Name), st.Gray(fmt.Sprintf("(last: #%d)", p.HighWater))))
 		if p.Err != "" {
-			l = append(l, "    "+st.Red("Error: "+p.Err))
+			l = append(l, "    "+st.Red("Error: "+output.CleanLine(p.Err)))
 		}
 	}
 	l = append(l, "")
@@ -81,7 +81,7 @@ func FormatFailure(f Failure, st output.Styler, now time.Time, selected bool) []
 	}
 	lines := []string{fmt.Sprintf("%s %s %s", prefix, st.Red("●"), content)}
 	for _, n := range f.FailedNodes {
-		lines = append(lines, fmt.Sprintf("    %s %s", st.Red(output.IconFailure), n))
+		lines = append(lines, fmt.Sprintf("    %s %s", st.Red(output.IconFailure), output.CleanLine(n)))
 	}
 	return lines
 }

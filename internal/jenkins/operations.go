@@ -63,6 +63,9 @@ func (o *Operations) Builds(ctx context.Context, locator string, limit int) ([]B
 	}
 	data, err := o.Client.GetJSON(ctx, RunsAPIPath(job, limit))
 	if err != nil {
+		if isStatus(err, 404) {
+			return nil, apperr.New(apperr.KindNotFound, "Job not found: %s", job.Path)
+		}
 		return nil, err
 	}
 	return DecodeRuns(data)
@@ -134,10 +137,15 @@ func (o *Operations) reportsFor(ctx context.Context, info PipelineInfo, nodes []
 		}
 		if includeConsole {
 			out, err := o.Client.GetText(ctx, NodeConsoleAPIPath(info, n.ID))
-			if err != nil {
+			switch {
+			case isStatus(err, 404):
+				// A node without a log (skipped or still queued) should not
+				// hide the other failures.
+			case err != nil:
 				return nil, err
+			default:
+				r.ConsoleOutput = &out
 			}
-			r.ConsoleOutput = &out
 		}
 		reports = append(reports, r)
 	}
