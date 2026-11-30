@@ -19,6 +19,7 @@ import (
 
 const (
 	minWatchInterval = 10
+	maxWatchInterval = 86400
 	clearScreen      = "\x1b[2J\x1b[H"
 )
 
@@ -29,9 +30,15 @@ func newWatchCmd(env *Env) *cobra.Command {
 		Use:   "watch <pipeline>...",
 		Short: "Monitor pipelines for new failures",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			locators := watchLocators(env, args)
+			locators, err := watchLocators(cmd.Context(), env, args)
+			if err != nil {
+				return err
+			}
 			if len(locators) == 0 {
 				return apperr.New(apperr.KindUsage, "Missing required argument <pipeline>. Provide one or more pipeline URLs to watch, as arguments or piped on stdin")
+			}
+			if interval > maxWatchInterval {
+				return apperr.New(apperr.KindUsage, "--interval must be at most %d seconds", maxWatchInterval)
 			}
 			if interval < minWatchInterval {
 				env.warn("Warning: Minimum interval is %d seconds\n", minWatchInterval)
@@ -60,7 +67,7 @@ func newWatchCmd(env *Env) *cobra.Command {
 	return cmd
 }
 
-func watchLocators(env *Env, args []string) []string {
+func watchLocators(ctx context.Context, env *Env, args []string) ([]string, error) {
 	var locators []string
 	for _, a := range args {
 		if a != "" {
@@ -68,11 +75,15 @@ func watchLocators(env *Env, args []string) []string {
 		}
 	}
 	if len(locators) == 0 {
-		if s := env.stdinText(); s != "" {
+		s, err := env.stdinText(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if s != "" {
 			locators = []string{s}
 		}
 	}
-	return locators
+	return locators, nil
 }
 
 func isTerminal(v any) (*os.File, bool) {
@@ -104,7 +115,9 @@ func (e *Env) runWatch(ctx context.Context, w *watch.Watcher, locators []string,
 		old, err := term.MakeRaw(int(in.Fd()))
 		if err == nil {
 			defer func() { _ = term.Restore(int(in.Fd()), old) }()
-			ui.Out = crlfWriter{e.Stdout}
+			if screen {
+				ui.Out = crlfWriter{e.Stdout}
+			}
 			ui.Keys = readKeys(in)
 		}
 	}

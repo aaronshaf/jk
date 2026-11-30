@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -56,7 +57,7 @@ func newRetriggerCmd(env *Env) *cobra.Command {
 // on stderr, then returned so the exit code reflects the error kind.
 func (e *Env) action(cmd *cobra.Command, args []string, name string, f formatFlags, do func(context.Context, string) (string, error)) error {
 	verbose, _ := cmd.Flags().GetBool("verbose")
-	locator, err := e.locator(args, "build", name)
+	locator, err := e.locator(cmd.Context(), args, "build", name)
 	if err != nil {
 		return err
 	}
@@ -66,7 +67,7 @@ func (e *Env) action(cmd *cobra.Command, args []string, name string, f formatFla
 	}
 	okMsg, err := do(cmd.Context(), locator)
 	if err != nil {
-		if mode == "human" {
+		if mode == "human" || errors.Is(err, context.Canceled) {
 			return err
 		}
 		e.printActionError(name, mode, verbose, err)

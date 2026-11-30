@@ -255,7 +255,7 @@ func notification(f Failure) platform.Notification {
 	}
 	body := count
 	if msg := CommitMessage(f.Build); msg != "" {
-		body = fmt.Sprintf("%q\n%s", msg, count)
+		body = fmt.Sprintf("\"%s\"\n%s", msg, count)
 	}
 	return platform.Notification{
 		Title:    "Jenkins Build Failed",

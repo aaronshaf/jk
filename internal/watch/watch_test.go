@@ -603,3 +603,17 @@ func TestRender(t *testing.T) {
 		t.Errorf("plain render:\n%s", plain)
 	}
 }
+
+func TestNotificationQuotesCommitMessageWithoutGoEscaping(t *testing.T) {
+	runs, err := jenkins.DecodeRuns([]byte(`[{"id":"1","_links":{"self":{"href":"/h"}},"changeSet":[{"commitId":"c","msg":"Fix \"foo\"\tbug"}]}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := notification(Failure{Pipeline: "p", Build: runs[0]}).Body
+	if strings.Contains(body, `\"`) || strings.Contains(body, `\t`) {
+		t.Errorf("body contains Go escapes: %q", body)
+	}
+	if !strings.HasPrefix(body, "\"Fix \"foo\"\tbug\"\n") {
+		t.Errorf("body = %q", body)
+	}
+}

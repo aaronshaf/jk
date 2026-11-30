@@ -51,7 +51,7 @@ func newBuildCmd(env *Env) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			verbose, _ := cmd.Flags().GetBool("verbose")
-			locator, err := env.locator(args, "build", "build")
+			locator, err := env.locator(cmd.Context(), args, "build", "build")
 			if err != nil {
 				return err
 			}
@@ -138,7 +138,7 @@ func newBuildsCmd(env *Env) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			verbose, _ := cmd.Flags().GetBool("verbose")
-			locator, err := env.locator(args, "job", "builds")
+			locator, err := env.locator(cmd.Context(), args, "job", "builds")
 			if err != nil {
 				return err
 			}
@@ -235,7 +235,7 @@ func newFailuresCmd(env *Env) *cobra.Command {
 		Short: "Show failed nodes in a build",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			locator, err := env.locator(args, "build", "failures")
+			locator, err := env.locator(cmd.Context(), args, "build", "failures")
 			if err != nil {
 				return err
 			}
@@ -354,7 +354,7 @@ func newConsoleCmd(env *Env) *cobra.Command {
 		Short: "Get console output for a node",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			locator, err := env.locator(args, "build or node-url", "console")
+			locator, err := env.locator(cmd.Context(), args, "build or node-url", "console")
 			if err != nil {
 				return err
 			}

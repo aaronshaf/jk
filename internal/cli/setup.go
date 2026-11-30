@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,13 +20,38 @@ import (
 var urlInput = regexp.MustCompile(`^https?://.+`)
 
 type prompter struct {
+	ctx context.Context
 	env *Env
 	in  *bufio.Reader
 }
 
+// readBlocking runs a blocking read so Ctrl-C (which the signal context turns
+// into cancellation) can interrupt a prompt.
+func readBlocking[T any](ctx context.Context, read func() (T, error)) (T, error) {
+	type result struct {
+		v   T
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		v, err := read()
+		ch <- result{v, err}
+	}()
+	select {
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
+	case r := <-ch:
+		return r.v, r.err
+	}
+}
+
 func (p *prompter) ask(question string) (string, error) {
 	fmt.Fprint(p.env.Stdout, question)
-	line, err := p.in.ReadString('\n')
+	line, err := readBlocking(p.ctx, func() (string, error) { return p.in.ReadString('\n') })
+	if errors.Is(err, context.Canceled) {
+		return "", err
+	}
 	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
 		return "", setupEOF(err)
 	}
@@ -46,8 +72,15 @@ func (p *prompter) askSecret(question string) (string, error) {
 		return p.ask(question)
 	}
 	fmt.Fprint(p.env.Stdout, question)
-	b, err := term.ReadPassword(int(f.Fd()))
+	saved, _ := term.GetState(int(f.Fd()))
+	b, err := readBlocking(p.ctx, func() ([]byte, error) { return term.ReadPassword(int(f.Fd())) })
+	if saved != nil {
+		_ = term.Restore(int(f.Fd()), saved)
+	}
 	fmt.Fprintln(p.env.Stdout)
+	if errors.Is(err, context.Canceled) {
+		return "", err
+	}
 	if err != nil {
 		return "", setupEOF(err)
 	}
@@ -87,7 +120,7 @@ func newSetupCmd(env *Env) *cobra.Command {
 			if env.Stdin != nil {
 				in = env.Stdin
 			}
-			return runSetup(&prompter{env: env, in: bufio.NewReader(in)})
+			return runSetup(&prompter{ctx: cmd.Context(), env: env, in: bufio.NewReader(in)})
 		},
 	}
 }

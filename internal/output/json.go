@@ -3,6 +3,7 @@ package output
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 
 	"github.com/aaronshaf/jk/internal/jenkins"
 )
@@ -17,7 +18,34 @@ func JSON(v any) string {
 	if err := enc.Encode(v); err != nil {
 		return "null"
 	}
-	return string(bytes.TrimRight(buf.Bytes(), "\n"))
+	return unescapeLineSeparators(string(bytes.TrimRight(buf.Bytes(), "\n")))
+}
+
+// unescapeLineSeparators turns the \u2028 and \u2029 escapes Go always emits
+// back into raw characters, as JavaScript's JSON.stringify prints them.
+func unescapeLineSeparators(s string) string {
+	if !strings.Contains(s, `\u202`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		if strings.HasPrefix(s[i:], `\u2028`) {
+			b.WriteString("\u2028")
+			i += 5
+		} else if strings.HasPrefix(s[i:], `\u2029`) {
+			b.WriteString("\u2029")
+			i += 5
+		} else {
+			b.WriteByte(s[i])
+			b.WriteByte(s[i+1])
+			i++
+		}
+	}
+	return b.String()
 }
 
 type nodeJSON struct {

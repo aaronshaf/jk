@@ -35,26 +35,43 @@ func (e *Env) warn(format string, args ...any) {
 
 // stdinText returns piped stdin, trimmed, or "" when stdin is a terminal or
 // empty. It is only called when a command has no positional locator.
-func (e *Env) stdinText() string {
+func (e *Env) stdinText(ctx context.Context) (string, error) {
 	if e.Stdin == nil {
-		return ""
+		return "", nil
 	}
 	if f, ok := e.Stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
-		return ""
+		return "", nil
 	}
-	b, err := io.ReadAll(e.Stdin)
-	if err != nil {
-		return ""
+	type result struct {
+		b   []byte
+		err error
 	}
-	return strings.TrimSpace(string(b))
+	ch := make(chan result, 1)
+	go func() {
+		b, err := io.ReadAll(e.Stdin)
+		ch <- result{b, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case r := <-ch:
+		if r.err != nil {
+			return "", nil
+		}
+		return strings.TrimSpace(string(r.b)), nil
+	}
 }
 
 // locator returns args[0], or piped stdin when no argument was given.
-func (e *Env) locator(args []string, what, command string) (string, error) {
+func (e *Env) locator(ctx context.Context, args []string, what, command string) (string, error) {
 	if len(args) > 0 && args[0] != "" {
 		return args[0], nil
 	}
-	if s := e.stdinText(); s != "" {
+	s, err := e.stdinText(ctx)
+	if err != nil {
+		return "", err
+	}
+	if s != "" {
 		return s, nil
 	}
 	return "", apperr.New(apperr.KindUsage, "Missing required argument <%s>. Provide it as an argument or pipe it: echo '<%s>' | jk %s", what, what, command)
