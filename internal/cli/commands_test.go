@@ -108,7 +108,7 @@ func TestBuilds(t *testing.T) {
 	var gotLimit string
 	srv.Runs = func(_, limit string) (int, string) { gotLimit = limit; return 200, `[]` }
 
-	r := jk(t, "", "builds", "https://j.example.com/job/Proj/job/main/", "--limit", "7")
+	r := jk(t, "", "builds", base()+"/job/Proj/job/main/", "--limit", "7")
 	r.wantCode(t, 0)
 	r.wantOut(t, "No builds found.")
 	if gotLimit != "7" {
@@ -291,24 +291,24 @@ func TestConsole(t *testing.T) {
 		t.Errorf("console output = %q", r.stdout)
 	}
 
-	u := jk(t, "", "console", "https://j.example.com/blue/organizations/jenkins/pipelines/Proj/pipelines/sub/detail/sub/3/pipeline/9")
+	u := jk(t, "", "console", base()+"/blue/organizations/jenkins/pipelines/Proj/pipelines/sub/detail/sub/3/pipeline/9")
 	u.wantCode(t, 0)
 	u.wantOut(t, "sub build log")
 
-	p := jk(t, "https://j.example.com/blue/organizations/jenkins/pipelines/Proj/pipelines/sub/detail/sub/3/pipeline/9\n", "console")
+	p := jk(t, base()+"/blue/organizations/jenkins/pipelines/Proj/pipelines/sub/detail/sub/3/pipeline/9\n", "console")
 	p.wantCode(t, 0)
 
 	nf := jk(t, "", "console", projMain10, "999")
 	nf.wantCode(t, apperr.ExitNotFound)
 	nf.wantErr(t, "Node not found: 999")
 
-	bad := jk(t, "", "console", "https://j.example.com/nothing")
+	bad := jk(t, "", "console", base()+"/nothing")
 	bad.wantCode(t, apperr.ExitUsage)
 }
 
 func TestStopAndRetrigger(t *testing.T) {
 	srv := newServer(t)
-	loc := "https://j.example.com/job/Proj/job/main/10/"
+	loc := base() + "/job/Proj/job/main/10/"
 
 	r := jk(t, "", "stop", loc)
 	r.wantCode(t, 0)
@@ -356,9 +356,9 @@ func TestStopAndRetriggerErrors(t *testing.T) {
 		code int
 		msg  string
 	}{
-		{"login redirect", []string{"stop", "https://j/job/Proj/job/loginwall/1/"}, apperr.ExitAuth, "redirected to login page"},
-		{"forbidden", []string{"stop", "https://j/job/Proj/job/readonly/1/"}, apperr.ExitAuth, "may not have write access"},
-		{"not found", []string{"retrigger", "https://j/job/Proj/job/ghost/1/"}, apperr.ExitNotFound, "Build not found"},
+		{"login redirect", []string{"stop", base() + "/job/Proj/job/loginwall/1/"}, apperr.ExitAuth, "redirected to login page"},
+		{"forbidden", []string{"stop", base() + "/job/Proj/job/readonly/1/"}, apperr.ExitAuth, "may not have write access"},
+		{"not found", []string{"retrigger", base() + "/job/Proj/job/ghost/1/"}, apperr.ExitNotFound, "Build not found"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -368,7 +368,7 @@ func TestStopAndRetriggerErrors(t *testing.T) {
 		})
 	}
 
-	j := jk(t, "", "stop", "--json", "-v", "https://j/job/Proj/job/readonly/1/")
+	j := jk(t, "", "stop", "--json", "-v", base()+"/job/Proj/job/readonly/1/")
 	j.wantCode(t, apperr.ExitAuth)
 	var payload map[string]string
 	if err := json.Unmarshal([]byte(j.stderr), &payload); err != nil {
@@ -381,7 +381,7 @@ func TestStopAndRetriggerErrors(t *testing.T) {
 		t.Errorf("error must be printed once:\n%s", j.stderr)
 	}
 
-	x := jk(t, "", "retrigger", "--xml", "https://j/job/Proj/job/ghost/1/")
+	x := jk(t, "", "retrigger", "--xml", base()+"/job/Proj/job/ghost/1/")
 	x.wantCode(t, apperr.ExitNotFound)
 	x.wantErr(t, `<result status="error" action="retrigger">`, "<message>Build not found")
 }

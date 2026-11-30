@@ -59,7 +59,7 @@ func newBuildCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ops, err := env.operations()
+			ops, err := env.operations(locator)
 			if err != nil {
 				return err
 			}
@@ -153,7 +153,7 @@ func newBuildsCmd(env *Env) *cobra.Command {
 				env.warn("Warning: Limit capped at 100 to prevent excessive API calls\n")
 				limit = 100
 			}
-			ops, err := env.operations()
+			ops, err := env.operations(locator)
 			if err != nil {
 				return err
 			}
@@ -250,7 +250,7 @@ func newFailuresCmd(env *Env) *cobra.Command {
 			if cmd.Flags().Changed("tail") && f.tail < 1 {
 				return apperr.New(apperr.KindUsage, "--tail must be a positive number")
 			}
-			ops, err := env.operations()
+			ops, err := env.operations(locator)
 			if err != nil {
 				return err
 			}
@@ -283,6 +283,7 @@ func newFailuresCmd(env *Env) *cobra.Command {
 	cmd.Flags().IntVar(&f.tail, "tail", 0, "Include the last N console lines")
 	cmd.Flags().StringVar(&f.grep, "grep", "", "Keep console lines matching a regex (case-insensitive)")
 	cmd.Flags().BoolVar(&f.smart, "smart", false, "Last 100 lines plus all error/fail/exception/fatal lines")
+	cmd.MarkFlagsMutuallyExclusive("smart", "grep", "tail")
 	return cmd
 }
 
@@ -368,7 +369,7 @@ func newConsoleCmd(env *Env) *cobra.Command {
 			} else if info, nodeID, err = jenkins.ParseNodeURL(locator); err != nil {
 				return err
 			}
-			ops, err := env.operations()
+			ops, err := env.operations(locator)
 			if err != nil {
 				return err
 			}

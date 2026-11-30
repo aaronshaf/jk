@@ -46,9 +46,15 @@ func jk(t *testing.T, stdin string, args ...string) result {
 	return result{out.String(), errb.String(), code}
 }
 
+var currentBase string
+
+// base is the URL of the server created by the latest newServer call.
+func base() string { return currentBase }
+
 func newServer(t *testing.T) *fakejenkins.Server {
 	t.Helper()
 	srv := fakejenkins.New()
+	currentBase = srv.URL
 	t.Cleanup(srv.Close)
 	setupHome(t, srv)
 	return srv
@@ -101,3 +107,13 @@ func writeConfig(t *testing.T, body string) {
 }
 
 func fakejenkinsToken() string { return fakejenkins.Token }
+
+// fakeConfig returns the config body of the most recent newServer.
+func fakeConfig(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), ".config", "jk", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

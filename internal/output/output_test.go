@@ -197,3 +197,35 @@ func TestStatusIcon(t *testing.T) {
 		t.Error("nil result should be unknown")
 	}
 }
+
+func TestXMLStripsCharactersXMLCannotCarry(t *testing.T) {
+	log := "\x1b[31mred\x1b[0m text\x1b]0;title\x07 bell\x07 nul\x00 ok\ttab\nline\r\nbad\xff"
+	got := sanitizeXML(log)
+	if got != "red text bell nul ok\ttab\nline\r\nbad�" {
+		t.Errorf("sanitizeXML = %q", got)
+	}
+	out := log
+	fs := []jenkins.FailureReport{{Pipeline: "p/x", BuildNumber: 1, DisplayName: "n\x1b[1m", ConsoleOutput: &out}}
+	x := FailuresXML(fs, FailuresXMLOptions{})
+	if strings.ContainsAny(x, "\x1b\x00\x07") {
+		t.Errorf("XML still has control characters: %q", x)
+	}
+	if !strings.Contains(BuildsXML([]jenkins.BuildSummary{{ID: "1", ChangeSet: []struct {
+		CommitID string `json:"commitId"`
+		Msg      string `json:"msg"`
+	}{{CommitID: "c", Msg: "m\x1b[0m\x00"}}}}), "<![CDATA[m]]>") {
+		t.Error("commit message was not sanitized")
+	}
+}
+
+func TestActionXMLCarriesVerboseFields(t *testing.T) {
+	x := ActionXML(ActionResult{Status: "error", Action: "stop", Message: "m", URL: "http://u?a=1&b=2", Cause: "c<d"})
+	for _, want := range []string{"<url>http://u?a=1&amp;b=2</url>", "<cause>c&lt;d</cause>"} {
+		if !strings.Contains(x, want) {
+			t.Errorf("missing %q in\n%s", want, x)
+		}
+	}
+	if strings.Contains(ActionXML(ActionResult{Status: "error", Action: "stop", Message: "m"}), "<url>") {
+		t.Error("url element should be omitted when empty")
+	}
+}

@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - run: go mod tidy -diff
       - run: go vet ./...
       - run: go test -race -count=1 ./...
       - name: Cross-compile
@@ -45,7 +46,7 @@ jobs:
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: latest
+          version: v2.15.0
 
   # macOS minutes cost 10x Linux. Only run them after merge, for the clipboard,
   # notification and terminal code that differs by OS.

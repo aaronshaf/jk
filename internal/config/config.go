@@ -7,9 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/aaronshaf/jk/internal/apperr"
@@ -28,12 +29,35 @@ type Config struct {
 	Auth            Auth   `json:"auth"`
 }
 
-var urlPattern = regexp.MustCompile(`^https?://.+`)
+// ValidateBaseURL checks a Jenkins base URL: http or https, a host, and no
+// credentials, query or fragment. Credentials in the URL would be echoed in
+// every error message.
+func ValidateBaseURL(raw string) error {
+	u, err := url.Parse(raw)
+	switch {
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "":
+		return apperr.New(apperr.KindConfig, "Invalid Jenkins URL %q: it must start with http:// or https:// and include a host", redact(raw))
+	case u.User != nil:
+		return apperr.New(apperr.KindConfig, "Invalid Jenkins URL: remove the credentials from the URL; use the username and API token settings")
+	case u.RawQuery != "" || u.Fragment != "":
+		return apperr.New(apperr.KindConfig, "Invalid Jenkins URL %q: query strings and fragments are not allowed", raw)
+	}
+	return nil
+}
+
+func redact(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.User != nil {
+		return "(url with credentials)"
+	}
+	return raw
+}
 
 // Validate checks the config against the schema.
 func (c *Config) Validate() error {
-	if c.JenkinsURLValue != "" && !urlPattern.MatchString(c.JenkinsURLValue) {
-		return apperr.New(apperr.KindConfig, "Invalid config format: jenkinsUrl must start with http:// or https://")
+	if c.JenkinsURLValue != "" {
+		if err := ValidateBaseURL(c.JenkinsURLValue); err != nil {
+			return apperr.New(apperr.KindConfig, "Invalid config format: %s", err.Error())
+		}
 	}
 	switch c.Auth.Type {
 	case "direct":
@@ -101,6 +125,9 @@ func Read(warn io.Writer) (*Config, error) {
 		}
 		return nil, apperr.Wrap(apperr.KindConfig, err, "Failed to read config file: %v", err)
 	}
+	if info, err := os.Stat(p); err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		warnf(warn, fmt.Sprintf("Warning: %s is readable by other users; run: chmod 600 %s\n", p, p))
+	}
 	var c Config
 	if err := json.Unmarshal(data, &c); err != nil {
 		return nil, apperr.Wrap(apperr.KindConfig, err, "Failed to parse config file: %v", err)
@@ -124,10 +151,28 @@ func Write(c *Config) error {
 		return apperr.Wrap(apperr.KindConfig, err, "Failed to encode config: %v", err)
 	}
 	p := Path(nil)
-	if err := os.WriteFile(p, data, 0o600); err != nil {
+	// Write a private temp file and rename it so a crash never leaves a
+	// truncated config or a briefly world-readable token.
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".config-*.json")
+	if err != nil {
 		return apperr.Wrap(apperr.KindConfig, err, "Failed to write config file: %v", err)
 	}
-	return os.Chmod(p, 0o600)
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return apperr.Wrap(apperr.KindConfig, err, "Failed to write config file: %v", err)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return apperr.Wrap(apperr.KindConfig, err, "Failed to write config file: %v", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return apperr.Wrap(apperr.KindConfig, err, "Failed to write config file: %v", err)
+	}
+	if err := os.Rename(tmp.Name(), p); err != nil {
+		return apperr.Wrap(apperr.KindConfig, err, "Failed to write config file: %v", err)
+	}
+	return nil
 }
 
 // New builds a direct-auth config. A trailing slash on url is removed.
@@ -142,7 +187,11 @@ func New(url, username, token string) *Config {
 func (c *Config) JenkinsURL() (string, error) {
 	if c.Auth.Type == "env" {
 		if u := os.Getenv("JENKINS_URL"); u != "" {
-			return strings.TrimSuffix(u, "/"), nil
+			u = strings.TrimRight(u, "/")
+			if err := ValidateBaseURL(u); err != nil {
+				return "", apperr.New(apperr.KindConfig, "JENKINS_URL: %s", err.Error())
+			}
+			return u, nil
 		}
 	}
 	if c.JenkinsURLValue != "" {

@@ -97,7 +97,7 @@ func TestSetupRetriesInvalidAnswers(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
-	for _, s := range []string{"Invalid choice. Please enter 1 or 2.", "Jenkins URL cannot be empty", "Invalid URL format. Must start with http:// or https://", "Username cannot be empty", "API token cannot be empty"} {
+	for _, s := range []string{"Invalid choice. Please enter 1 or 2.", "Jenkins URL cannot be empty", "Invalid Jenkins URL", "Username cannot be empty", "API token cannot be empty"} {
 		if !strings.Contains(errs, s) {
 			t.Errorf("stderr missing %q:\n%s", s, errs)
 		}
