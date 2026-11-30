@@ -189,6 +189,15 @@ func EncodeURIComponent(s string) string {
 	return b.String()
 }
 
+// encodeSegment encodes one path segment taken from server data. Dot segments
+// are percent-encoded so they cannot climb out of the intended path.
+func encodeSegment(s string) string {
+	if s == "." || s == ".." {
+		return strings.ReplaceAll(s, ".", "%2E")
+	}
+	return EncodeURIComponent(s)
+}
+
 func encodePath(path string) string {
 	segs := strings.Split(path, "/")
 	for i, s := range segs {
@@ -235,7 +244,7 @@ func NodesAPIPath(info PipelineInfo) string {
 
 // NodeConsoleAPIPath returns a node's console log.
 func NodeConsoleAPIPath(info PipelineInfo, nodeID string) string {
-	return fmt.Sprintf("%s%s/runs/%d/nodes/%s/log/", blueRest, encodePath(info.Path), info.BuildNumber, EncodeURIComponent(nodeID))
+	return fmt.Sprintf("%s%s/runs/%d/nodes/%s/log/", blueRest, encodePath(info.Path), info.BuildNumber, encodeSegment(nodeID))
 }
 
 // BuildWebURL is the human-facing Blue Ocean URL of a build.
@@ -248,5 +257,5 @@ func BuildWebURL(base string, info PipelineInfo) string {
 
 // NodeWebURL is the human-facing URL of one node.
 func NodeWebURL(base string, info PipelineInfo, nodeID string) string {
-	return BuildWebURL(base, info) + "pipeline/" + nodeID
+	return BuildWebURL(base, info) + "pipeline/" + encodeSegment(nodeID)
 }

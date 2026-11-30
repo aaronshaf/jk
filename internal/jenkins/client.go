@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/aaronshaf/jk/internal/apperr"
@@ -23,6 +24,12 @@ import (
 const (
 	dialTimeout   = 10 * time.Second
 	headerTimeout = 30 * time.Second
+	// idleTimeout aborts a response body that stops sending data.
+	idleTimeout = 60 * time.Second
+	// Responses larger than this are rejected so a hostile or broken server
+	// (or a compression bomb) cannot exhaust memory.
+	maxJSONBytes = 64 << 20
+	maxTextBytes = 256 << 20
 )
 
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
@@ -32,6 +39,9 @@ type Client struct {
 	baseURL    string
 	authHeader string
 	userAgent  string
+	idle       time.Duration
+	maxJSON    int64
+	maxText    int64
 	http       *http.Client
 	noRedirect *http.Client
 }
@@ -69,7 +79,10 @@ func NewClientWith(baseURL, authHeader string, transport http.RoundTripper) *Cli
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		authHeader: authHeader,
 		userAgent:  "jk",
-		http:       &http.Client{Transport: transport},
+		idle:       idleTimeout,
+		maxJSON:    maxJSONBytes,
+		maxText:    maxTextBytes,
+		http:       &http.Client{Transport: transport, CheckRedirect: guardRedirect},
 		// POSTs must not follow redirects: Go would silently turn them into
 		// GETs, and a redirect to /login means the request was rejected.
 		noRedirect: &http.Client{
@@ -87,13 +100,67 @@ func (c *Client) BaseURL() string { return c.baseURL }
 var loginRedirect = regexp.MustCompile(`^/(login|signin)(/|\?|$)`)
 var schemeHost = regexp.MustCompile(`^https?://[^/]+`)
 
+// guardRedirect keeps credentials from leaving the origin they were meant
+// for. Go already drops the Authorization header when the host name changes;
+// this also covers a changed port and refuses https to http downgrades.
+func guardRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if first.Scheme == "https" && req.URL.Scheme == "http" {
+		return fmt.Errorf("refusing to follow a redirect from https to http (%s)", req.URL.Redacted())
+	}
+	upgrade := first.Scheme == "http" && req.URL.Scheme == "https"
+	if !upgrade && first.Hostname() == req.URL.Hostname() && first.Port() != req.URL.Port() {
+		req.Header.Del("Authorization")
+	}
+	return nil
+}
+
+// idleBody cancels the request when no data arrives for a while, so a stalled
+// server cannot hang jk, without limiting how long a large log may take.
+type idleBody struct {
+	rc     io.ReadCloser
+	timer  *time.Timer
+	d      time.Duration
+	cancel context.CancelFunc
+	fired  atomic.Bool
+}
+
+func newIdleBody(rc io.ReadCloser, d time.Duration, cancel context.CancelFunc) *idleBody {
+	b := &idleBody{rc: rc, d: d, cancel: cancel}
+	b.timer = time.AfterFunc(d, func() {
+		b.fired.Store(true)
+		cancel()
+	})
+	return b
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	n, err := b.rc.Read(p)
+	if n > 0 {
+		b.timer.Reset(b.d)
+	}
+	return n, err
+}
+
+func (b *idleBody) Close() error {
+	b.timer.Stop()
+	err := b.rc.Close()
+	b.cancel()
+	return err
+}
+
 func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Response, string, error) {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	url := c.baseURL + path
-	req, err := http.NewRequestWithContext(ctx, method, url, nil)
+	reqCtx, cancel := context.WithCancel(ctx)
+	req, err := http.NewRequestWithContext(reqCtx, method, url, nil)
 	if err != nil {
+		cancel()
 		return nil, url, apperr.Wrap(apperr.KindNetwork, err, "Failed to build request: %v", err)
 	}
 	req.Header.Set("Authorization", c.authHeader)
@@ -107,10 +174,12 @@ func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Res
 	}
 	resp, err := client.Do(req)
 	if err != nil {
+		cancel()
 		e := apperr.Wrap(apperr.KindNetwork, err, "Failed to fetch from Jenkins: %v", err)
 		e.URL = url
 		return nil, url, e
 	}
+	resp.Body = newIdleBody(resp.Body, c.idle, cancel)
 	return resp, url, nil
 }
 
@@ -136,7 +205,7 @@ func statusError(resp *http.Response, method, url string) error {
 	return nil
 }
 
-func (c *Client) read(ctx context.Context, path, accept string) ([]byte, error) {
+func (c *Client) read(ctx context.Context, path, accept string, limit int64) ([]byte, error) {
 	resp, url, err := c.do(ctx, http.MethodGet, path, accept)
 	if err != nil {
 		return nil, err
@@ -145,24 +214,31 @@ func (c *Client) read(ctx context.Context, path, accept string) ([]byte, error) 
 	if err := statusError(resp, http.MethodGet, url); err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
-		return nil, &apperr.Error{Kind: apperr.KindNetwork, Message: fmt.Sprintf("Failed to read response: %v", err), URL: url, Err: err}
+		msg := fmt.Sprintf("Failed to read response: %v", err)
+		if ib, ok := resp.Body.(*idleBody); ok && ib.fired.Load() {
+			msg = fmt.Sprintf("Jenkins stopped sending data for %s", c.idle)
+		}
+		return nil, &apperr.Error{Kind: apperr.KindNetwork, Message: msg, URL: url, Err: err}
+	}
+	if int64(len(body)) > limit {
+		return nil, &apperr.Error{Kind: apperr.KindNetwork, Message: fmt.Sprintf("Response from Jenkins is larger than %d MB; refusing to read it", limit>>20), URL: url}
 	}
 	return body, nil
 }
 
 // GetJSON fetches a JSON document.
 func (c *Client) GetJSON(ctx context.Context, path string) ([]byte, error) {
-	return c.read(ctx, path, "application/json")
+	return c.read(ctx, path, "application/json", c.maxJSON)
 }
 
 // GetText fetches a plain text document (console logs).
 func (c *Client) GetText(ctx context.Context, path string) (string, error) {
-	b, err := c.read(ctx, path, "text/plain")
+	b, err := c.read(ctx, path, "text/plain", c.maxText)
 	return string(b), err
 }
 

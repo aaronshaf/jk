@@ -52,7 +52,7 @@ func (p *prompter) ask(question string) (string, error) {
 	if err != nil && (!errors.Is(err, io.EOF) || line == "") {
 		return "", setupEOF(err)
 	}
-	return strings.TrimSpace(line), nil
+	return strings.TrimSpace(strings.TrimPrefix(line, "\uFEFF")), nil
 }
 
 func setupEOF(err error) error {

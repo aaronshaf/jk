@@ -51,12 +51,12 @@ func FailuresText(s Styler, failures []jenkins.FailureReport, includeFull bool) 
 
 func failureText(s Styler, f jenkins.FailureReport, includeFull bool) string {
 	l := []string{
-		fmt.Sprintf("  %s %s %s", s.Red(IconFailure), s.Bold(f.DisplayName), s.Red("(FAILURE)")),
-		"     " + s.Gray(f.URL),
+		fmt.Sprintf("  %s %s %s", s.Red(IconFailure), s.Bold(CleanLine(f.DisplayName)), s.Red("(FAILURE)")),
+		"     " + s.Gray(CleanLine(f.URL)),
 	}
 	if includeFull && f.ConsoleOutput != nil && *f.ConsoleOutput != "" {
 		l = append(l, "", s.Gray("     --- Console Output ---"))
-		for _, line := range strings.Split(*f.ConsoleOutput, "\n") {
+		for _, line := range strings.Split(CleanText(*f.ConsoleOutput), "\n") {
 			l = append(l, s.Gray("     "+line))
 		}
 		l = append(l, s.Gray("     --- End Output ---"))

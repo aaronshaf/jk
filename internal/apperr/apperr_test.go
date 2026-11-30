@@ -20,7 +20,7 @@ func TestExitCode(t *testing.T) {
 		{"network", New(KindNetwork, "n"), ExitNetwork},
 		{"not found", New(KindNotFound, "nf"), ExitNotFound},
 		{"usage", New(KindUsage, "u"), ExitUsage},
-		{"validation", New(KindValidation, "v"), ExitInternal},
+		{"validation", New(KindValidation, "v"), ExitNetwork},
 		{"internal", New(KindInternal, "i"), ExitInternal},
 		{"plain error", errors.New("boom"), ExitInternal},
 		{"wrapped typed", fmt.Errorf("ctx: %w", New(KindAuth, "a")), ExitAuth},

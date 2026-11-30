@@ -91,7 +91,7 @@ func isTerminal(v any) (*os.File, bool) {
 
 func (e *Env) runWatch(ctx context.Context, w *watch.Watcher, locators []string, quiet bool) error {
 	st := e.outStyle()
-	_, screen := isTerminal(e.Stdout)
+	screen := output.IsTerminal(e.Stdout)
 	screen = screen && !quiet
 
 	if !quiet {

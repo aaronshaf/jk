@@ -229,3 +229,50 @@ func TestActionXMLCarriesVerboseFields(t *testing.T) {
 		t.Error("url element should be omitted when empty")
 	}
 }
+
+func TestUnescapeLineSeparators(t *testing.T) {
+	bs, ls, ps := string(rune(92)), string(rune(0x2028)), string(rune(0x2029))
+	esc2028, esc2029 := bs+"u2028", bs+"u2029"
+	cases := []struct{ in, want string }{
+		{"plain", "plain"},
+		{"a" + esc2028 + "b", "a" + ls + "b"},
+		{"a" + esc2029 + "b", "a" + ps + "b"},
+		{"a" + bs + bs + "u2028b", "a" + bs + bs + "u2028b"},
+		{bs + bs + bs + "u2028", bs + bs + ls},
+		{"trailing" + bs, "trailing" + bs},
+		{esc2028 + esc2029 + bs + "u0041", ls + ps + bs + "u0041"},
+		{"quote " + bs + `" ` + esc2028 + " end", "quote " + bs + `" ` + ls + " end"},
+	}
+	for _, c := range cases {
+		if got := unescapeLineSeparators(c.in); got != c.want {
+			t.Errorf("unescapeLineSeparators(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestCleanLineAndText(t *testing.T) {
+	if got := CleanLine("a\x1b[2J\x1b]0;t\x07b\n\tc\r\nd"); got != "ab c d" {
+		t.Errorf("CleanLine = %q", got)
+	}
+	if got := CleanText("a\x1b[31mb\r\nc\td\x00"); got != "ab\nc\td" {
+		t.Errorf("CleanText = %q", got)
+	}
+}
+
+func FuzzCleanOutputsAreTerminalAndXMLSafe(f *testing.F) {
+	for _, s := range []string{"plain", "\x1b[31mred\x1b[0m", "\x1b]0;title\x07", "a\r\nb\tc", "\xff\xfe", "\x00\x01", " "} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, in string) {
+		for name, out := range map[string]string{"line": CleanLine(in), "text": CleanText(in), "xml": sanitizeXML(in)} {
+			for _, r := range out {
+				if r == 0x1b || r == 0x7f || (r < 0x20 && r != '\n' && r != '\t' && r != '\r') {
+					t.Fatalf("%s(%q) kept control character %q", name, in, r)
+				}
+			}
+		}
+		if strings.ContainsAny(CleanLine(in), "\r\n\t") {
+			t.Fatalf("CleanLine(%q) is not a single line", in)
+		}
+	})
+}

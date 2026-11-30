@@ -112,6 +112,9 @@ func (w *Watcher) Run(ctx context.Context, ui UI) error {
 			case KeyQuit:
 				stop()
 				return nil
+			case KeyInterrupt:
+				stop()
+				return context.Canceled
 			case KeyRefresh:
 				if !polling {
 					w.SetMessage(st.Gray("Refreshing..."))

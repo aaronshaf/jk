@@ -12,6 +12,7 @@ import (
 
 	"github.com/aaronshaf/jk/internal/apperr"
 	"github.com/aaronshaf/jk/internal/jenkins"
+	"github.com/aaronshaf/jk/internal/output"
 	"github.com/aaronshaf/jk/internal/platform"
 )
 
@@ -46,6 +47,7 @@ type pipeline struct {
 	job       jenkins.JobInfo
 	name      string
 	highWater int
+	seen      map[int]bool
 	primed    bool
 	lastErr   string
 	lastCause error
@@ -135,7 +137,7 @@ func (w *Watcher) initError() error {
 			first = p.lastCause
 		}
 	}
-	if e, ok := apperr.As(first); ok && e.Kind == apperr.KindNetwork && e.StatusCode != 404 {
+	if e, ok := apperr.As(first); ok && e.Kind == apperr.KindNetwork {
 		return nil
 	}
 	if _, ok := apperr.As(first); !ok {
@@ -205,23 +207,49 @@ func (w *Watcher) fetch(ctx context.Context, limit int, notify bool) ([]Failure,
 // raises the mark to the newest id seen.
 func (w *Watcher) scan(ctx context.Context, p *pipeline, builds []jenkins.BuildSummary) []Failure {
 	var found []Failure
-	newest := p.highWater
+	newest, oldest := p.highWater, 0
+	if p.seen == nil {
+		p.seen = map[int]bool{}
+	}
 	for _, b := range builds {
 		id, err := strconv.Atoi(b.ID)
 		if err != nil {
 			continue
 		}
 		newest = max(newest, id)
-		if id <= p.highWater || b.Result == nil || *b.Result != "FAILURE" {
+		if oldest == 0 || id < oldest {
+			oldest = id
+		}
+		// Builds that are still running are looked at again on the next poll,
+		// so a build that fails after we first saw it still alerts. Parallel
+		// builds can finish out of order, which rules out a simple watermark.
+		if !finished(b) || p.seen[id] {
+			continue
+		}
+		p.seen[id] = true
+		if *b.Result != "FAILURE" {
 			continue
 		}
 		info := jenkins.PipelineInfo{Path: p.job.Path, BuildNumber: id}
 		found = append(found, Failure{Pipeline: p.name, Info: info, Build: b, FailedNodes: w.failedNodes(ctx, info)})
 	}
+	for id := range p.seen {
+		if id < oldest {
+			delete(p.seen, id)
+		}
+	}
 	w.mu.Lock()
 	p.highWater = newest
 	w.mu.Unlock()
 	return found
+}
+
+// finished reports whether a build has a final result.
+func finished(b jenkins.BuildSummary) bool {
+	if b.State != nil && *b.State != "FINISHED" {
+		return false
+	}
+	return b.Result != nil && *b.Result != "UNKNOWN"
 }
 
 func (w *Watcher) failedNodes(ctx context.Context, info jenkins.PipelineInfo) []string {
@@ -264,14 +292,14 @@ func startTime(b jenkins.BuildSummary) time.Time {
 // CommitMessage is the first commit line (max 50 chars) or the first cause.
 func CommitMessage(b jenkins.BuildSummary) string {
 	if len(b.ChangeSet) > 0 {
-		line, _, _ := strings.Cut(b.ChangeSet[0].Msg, "\n")
+		line, _, _ := strings.Cut(output.CleanText(b.ChangeSet[0].Msg), "\n")
 		if r := []rune(line); len(r) > 50 {
 			return string(r[:47]) + "..."
 		}
 		return line
 	}
 	if len(b.Causes) > 0 {
-		return b.Causes[0].ShortDescription
+		return output.CleanLine(b.Causes[0].ShortDescription)
 	}
 	return ""
 }

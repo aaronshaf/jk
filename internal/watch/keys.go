@@ -9,16 +9,19 @@ const (
 	KeyCopy
 	KeyUp
 	KeyDown
+	KeyInterrupt
 )
 
-// ParseKeys turns raw terminal bytes into commands. Ctrl-C quits because raw
-// mode disables signal generation.
+// ParseKeys turns raw terminal bytes into commands. Ctrl-C arrives as a byte
+// because raw mode disables signal generation.
 func ParseKeys(b []byte) []Key {
 	var keys []Key
 	for i := 0; i < len(b); i++ {
 		switch b[i] {
-		case 'q', 'Q', 3:
+		case 'q', 'Q':
 			keys = append(keys, KeyQuit)
+		case 3:
+			keys = append(keys, KeyInterrupt)
 		case 'r', 'R':
 			keys = append(keys, KeyRefresh)
 		case 'c', 'C':

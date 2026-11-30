@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -128,6 +129,7 @@ func Read(warn io.Writer) (*Config, error) {
 	if info, err := os.Stat(p); err == nil && runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		warnf(warn, fmt.Sprintf("Warning: %s is readable by other users; run: chmod 600 %s\n", p, p))
 	}
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	var c Config
 	if err := json.Unmarshal(data, &c); err != nil {
 		return nil, apperr.Wrap(apperr.KindConfig, err, "Failed to parse config file: %v", err)

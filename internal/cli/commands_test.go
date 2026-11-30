@@ -175,7 +175,7 @@ func TestBuildsEmptyFormats(t *testing.T) {
 		t.Errorf("--urls on empty should print nothing: %q (%d)", u.stdout, u.code)
 	}
 	bad := jk(t, "", "builds", "pipelines/Proj/badjson")
-	bad.wantCode(t, apperr.ExitInternal)
+	bad.wantCode(t, apperr.ExitNetwork)
 	bad.wantErr(t, "Failed to validate Jenkins API response")
 }
 
@@ -234,8 +234,8 @@ func TestFailuresConsoleModes(t *testing.T) {
 
 	smart := jk(t, "", "failures", "--shallow", "--smart", "--json", path)
 	json.Unmarshal([]byte(smart.stdout), &reports)
-	// Error lines first (deduplicated), then the tail not already present.
-	want := "ERROR: widget exploded\nFatal: cannot continue\nStarted by user tester\ncompiling\ndoing things\nfinishing\ndone"
+	// The log is shorter than 100 lines, so it is returned as is.
+	want := fakejenkins.Console
 	if reports[0]["consoleOutput"] != want {
 		t.Errorf("smart output = %q\nwant %q", reports[0]["consoleOutput"], want)
 	}

@@ -36,6 +36,7 @@ var helpTexts = map[string]string{
   5   Build or node not found
   64  Invalid usage or locator
   70  Internal error
+  74  Could not write output
 
 «b:Examples:»
   jk setup

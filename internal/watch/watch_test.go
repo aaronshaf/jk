@@ -71,7 +71,7 @@ func (f *fakeJenkins) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for i, x := range f.runs[job] {
 			start := time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC).Add(time.Duration(x.id) * time.Minute)
 			out = append(out, map[string]any{
-				"id": strconv.Itoa(x.id), "result": x.result, "state": "FINISHED",
+				"id": strconv.Itoa(x.id), "result": x.result, "state": runState(x.result),
 				"startTime": start.Format("2006-01-02T15:04:05.000-0700"),
 				"_links":    map[string]any{"self": map[string]string{"href": fmt.Sprintf("/x/%d/%d", i, x.id)}},
 				"changeSet": []map[string]string{{"commitId": "abcdef123", "msg": "fix thing\nbody"}},
@@ -546,7 +546,7 @@ func TestParseKeys(t *testing.T) {
 		want []Key
 	}{
 		{"q", []Key{KeyQuit}},
-		{"\x03", []Key{KeyQuit}},
+		{"\x03", []Key{KeyInterrupt}},
 		{"r", []Key{KeyRefresh}},
 		{"c", []Key{KeyCopy}},
 		{"k\x1b[A", []Key{KeyUp, KeyUp}},
@@ -629,7 +629,7 @@ func TestInitFailsWhenNothingCanBeReadForAGoodReason(t *testing.T) {
 	for _, tc := range []struct {
 		code int
 		kind apperr.Kind
-	}{{404, apperr.KindNetwork}, {401, apperr.KindAuth}, {403, apperr.KindAuth}} {
+	}{{404, apperr.KindNotFound}, {401, apperr.KindAuth}, {403, apperr.KindAuth}} {
 		w, fj, _, _ := setup(t, Options{})
 		job := "pipelines/A/typo"
 		fj.code[job] = tc.code
@@ -650,11 +650,11 @@ func TestInitToleratesOutageAndAnyPipelineWorking(t *testing.T) {
 		t.Fatalf("one working pipeline should be enough: %v", err)
 	}
 	snap := w.Snapshot()
-	if snap.Pipelines[0].Err != "" || !strings.Contains(snap.Pipelines[1].Err, "HTTP 404") {
+	if snap.Pipelines[0].Err != "" || !strings.Contains(snap.Pipelines[1].Err, "Job not found") {
 		t.Errorf("pipeline errors = %q / %q", snap.Pipelines[0].Err, snap.Pipelines[1].Err)
 	}
 	out := Render(snap, RenderOptions{Style: output.Styler{}, Now: time.Now(), Interval: time.Minute})
-	if !strings.Contains(out, "Error: HTTP 404") {
+	if !strings.Contains(out, "Error: Job not found") {
 		t.Errorf("render hides the error:\n%s", out)
 	}
 
@@ -665,5 +665,50 @@ func TestInitToleratesOutageAndAnyPipelineWorking(t *testing.T) {
 	}
 	if e := w.Snapshot().Pipelines[1].Err; e != "" {
 		t.Errorf("error should clear after a good poll, got %q", e)
+	}
+}
+
+func runState(result string) string {
+	if result == "UNKNOWN" {
+		return "RUNNING"
+	}
+	return "FINISHED"
+}
+
+func TestRunningBuildThatFailsLaterStillAlerts(t *testing.T) {
+	ctx := context.Background()
+	w, fj, n, _ := setup(t, Options{Notify: true})
+	job := "pipelines/Canvas/main"
+	fj.setRuns(job, run{5, "SUCCESS"})
+	if _, err := w.Init(ctx, []string{job}); err != nil {
+		t.Fatal(err)
+	}
+	fj.setRuns(job, run{6, "UNKNOWN"}, run{5, "SUCCESS"})
+	if alerts, err := w.Poll(ctx); err != nil || len(alerts) != 0 {
+		t.Fatalf("running build alerted early: %v %v", ids(alerts), err)
+	}
+	fj.setRuns(job, run{6, "FAILURE"}, run{5, "SUCCESS"})
+	alerts, err := w.Poll(ctx)
+	if err != nil || !eq(ids(alerts), []string{"6"}) || len(n.got) != 1 {
+		t.Fatalf("alerts=%v notified=%d err=%v", ids(alerts), len(n.got), err)
+	}
+	if again, _ := w.Poll(ctx); len(again) != 0 {
+		t.Errorf("duplicate alert: %v", ids(again))
+	}
+}
+
+func TestBuildsFinishingOutOfOrderAreNotLost(t *testing.T) {
+	ctx := context.Background()
+	w, fj, _, _ := setup(t, Options{})
+	job := "pipelines/Canvas/main"
+	fj.setRuns(job, run{5, "SUCCESS"})
+	_, _ = w.Init(ctx, []string{job})
+	// #7 finishes green while #6 is still running, then #6 fails.
+	fj.setRuns(job, run{7, "SUCCESS"}, run{6, "UNKNOWN"}, run{5, "SUCCESS"})
+	_, _ = w.Poll(ctx)
+	fj.setRuns(job, run{7, "SUCCESS"}, run{6, "FAILURE"}, run{5, "SUCCESS"})
+	alerts, _ := w.Poll(ctx)
+	if !eq(ids(alerts), []string{"6"}) {
+		t.Fatalf("alerts = %v, want [6]", ids(alerts))
 	}
 }

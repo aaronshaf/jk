@@ -28,8 +28,13 @@ func NewStyler(w io.Writer) Styler {
 	if os.Getenv("NO_COLOR") != "" {
 		return Styler{}
 	}
-	f, ok := w.(*os.File)
-	return Styler{Enabled: ok && term.IsTerminal(int(f.Fd()))}
+	return Styler{Enabled: IsTerminal(w)}
+}
+
+// IsTerminal reports whether w is, or wraps, a terminal.
+func IsTerminal(w io.Writer) bool {
+	f, ok := w.(interface{ Fd() uintptr })
+	return ok && term.IsTerminal(int(f.Fd()))
 }
 
 func (s Styler) wrap(code, text string) string {

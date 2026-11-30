@@ -99,13 +99,13 @@ func (e *Env) printBuild(nodes []jenkins.BuildNode, mode string, verbose bool) {
 		if n.Result != nil && (*n.Result == "SUCCESS" || *n.Result == "FAILURE" || *n.Result == "UNSTABLE") {
 			label = *n.Result
 		}
-		fmt.Fprintf(e.Stdout, "  %s %s - %s\n", s.Colored(n.Result, output.StatusIcon(n.Result)), n.DisplayName, s.Colored(n.Result, label))
+		fmt.Fprintf(e.Stdout, "  %s %s - %s\n", s.Colored(n.Result, output.StatusIcon(n.Result)), output.CleanLine(n.DisplayName), s.Colored(n.Result, label))
 		if verbose {
 			state := "UNKNOWN"
 			if n.State != nil {
 				state = *n.State
 			}
-			e.println(s.Gray("     ID: " + n.ID))
+			e.println(s.Gray("     ID: " + output.CleanLine(n.ID)))
 			e.println(s.Gray("     State: " + state))
 			if n.DurationInMillis != nil && *n.DurationInMillis != 0 {
 				e.println(s.Gray("     Duration: " + output.FormatDuration(*n.DurationInMillis)))
@@ -168,6 +168,7 @@ func newBuildsCmd(env *Env) *cobra.Command {
 	addFormatFlags(cmd, &f, true)
 	cmd.Flags().IntVar(&limit, "limit", 5, "Number of builds to show (max 100)")
 	cmd.Flags().BoolVar(&urls, "urls", false, "Output only URLs, one per line")
+	cmd.MarkFlagsMutuallyExclusive("urls", "json", "xml", "format")
 	return cmd
 }
 
@@ -175,7 +176,7 @@ func (e *Env) printBuilds(builds []jenkins.BuildSummary, mode string, verbose, u
 	s := e.outStyle()
 	if urls {
 		for _, b := range builds {
-			e.println(b.Links.Self.Href)
+			e.println(output.CleanLine(b.Links.Self.Href))
 		}
 		return
 	}
@@ -203,11 +204,11 @@ func (e *Env) printBuilds(builds []jenkins.BuildSummary, mode string, verbose, u
 		if b.DurationInMillis != nil && *b.DurationInMillis != 0 {
 			duration = output.FormatDuration(*b.DurationInMillis)
 		}
-		fmt.Fprintf(e.Stdout, "  %s #%s  %s  %s\n", s.Colored(b.Result, output.StatusIcon(b.Result)), b.ID, s.Colored(b.Result, label), duration)
-		e.println(s.Gray(fmt.Sprintf("    %s %s", output.IconArrowRight, b.Links.Self.Href)))
+		fmt.Fprintf(e.Stdout, "  %s #%s  %s  %s\n", s.Colored(b.Result, output.StatusIcon(b.Result)), output.CleanLine(b.ID), s.Colored(b.Result, label), duration)
+		e.println(s.Gray(fmt.Sprintf("    %s %s", output.IconArrowRight, output.CleanLine(b.Links.Self.Href))))
 		if verbose && len(b.ChangeSet) > 0 {
 			c := b.ChangeSet[0]
-			e.println(s.Gray(fmt.Sprintf("    %s %s", truncate(c.CommitID, 7), truncate(c.Msg, 50))))
+			e.println(s.Gray(fmt.Sprintf("    %s %s", truncate(output.CleanLine(c.CommitID), 7), truncate(output.CleanLine(c.Msg), 50))))
 		}
 	}
 	e.println("")
@@ -305,31 +306,40 @@ func compileGrep(pattern string) (*regexp.Regexp, error) {
 
 var smartLine = regexp.MustCompile(`(?i)error|fail|exception|fatal`)
 
+const smartTailLines = 100
+
+// consoleLines splits a log into lines. The newline that ends the log does not
+// start a new, empty line.
+func consoleLines(out string) []string {
+	return strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+}
+
+func lastN(lines []string, n int) []string {
+	if n >= len(lines) {
+		return lines
+	}
+	return lines[len(lines)-n:]
+}
+
 func filterConsole(out *string, f failuresFlags, grep *regexp.Regexp) *string {
 	if out == nil || *out == "" {
 		return out
 	}
-	lines := strings.Split(*out, "\n")
+	lines := consoleLines(*out)
 	var kept []string
 	switch {
 	case f.smart:
+		// The last 100 lines as they are, preceded by any earlier lines that
+		// look like errors (each distinct line once).
+		tail := lastN(lines, smartTailLines)
 		seen := map[string]bool{}
-		for _, l := range lines {
+		for _, l := range lines[:len(lines)-len(tail)] {
 			if smartLine.MatchString(l) && !seen[l] {
 				seen[l] = true
 				kept = append(kept, l)
 			}
 		}
-		start := len(lines) - 100
-		if start < 0 {
-			start = 0
-		}
-		for _, l := range lines[start:] {
-			if !seen[l] {
-				seen[l] = true
-				kept = append(kept, l)
-			}
-		}
+		kept = append(kept, tail...)
 	case grep != nil:
 		for _, l := range lines {
 			if grep.MatchString(l) {
@@ -337,11 +347,7 @@ func filterConsole(out *string, f failuresFlags, grep *regexp.Regexp) *string {
 			}
 		}
 	case f.tail > 0:
-		start := len(lines) - f.tail
-		if start < 0 {
-			start = 0
-		}
-		kept = lines[start:]
+		kept = lastN(lines, f.tail)
 	default:
 		return out
 	}

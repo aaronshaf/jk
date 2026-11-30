@@ -59,7 +59,7 @@ func (e *Env) stdinText(ctx context.Context) (string, error) {
 		if r.err != nil {
 			return "", nil
 		}
-		return strings.TrimSpace(string(r.b)), nil
+		return strings.TrimSpace(strings.TrimPrefix(string(r.b), "\uFEFF")), nil
 	}
 }
 
