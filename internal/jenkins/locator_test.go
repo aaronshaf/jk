@@ -90,13 +90,13 @@ func TestLocatorErrorsAreUsageErrors(t *testing.T) {
 
 func TestEncodeURIComponentMatchesJavaScript(t *testing.T) {
 	cases := map[string]string{
-		"Team Apps": "Team%20Apps",
-		"a&b=c+d":          "a%26b%3Dc%2Bd",
-		"safe-_.!~*'()":    "safe-_.!~*'()",
-		"caf\u00e9":        "caf%C3%A9",
-		"Tests & Lint":     "Tests%20%26%20Lint",
-		"a/b?c#d":          "a%2Fb%3Fc%23d",
-		"":                 "",
+		"Team Apps":     "Team%20Apps",
+		"a&b=c+d":       "a%26b%3Dc%2Bd",
+		"safe-_.!~*'()": "safe-_.!~*'()",
+		"caf\u00e9":     "caf%C3%A9",
+		"Tests & Lint":  "Tests%20%26%20Lint",
+		"a/b?c#d":       "a%2Fb%3Fc%23d",
+		"":              "",
 	}
 	for in, want := range cases {
 		if got := EncodeURIComponent(in); got != want {
