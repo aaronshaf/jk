@@ -19,10 +19,18 @@ const (
 // Server is a fake Jenkins. Posts records every accepted POST path.
 type Server struct {
 	*httptest.Server
-	mu    sync.Mutex
-	posts []string
+	mu     sync.Mutex
+	posts  []string
+	agents []string
 	// Runs overrides the runs list served for any job when non-nil.
 	Runs func(path string, limit string) (int, string)
+}
+
+// UserAgents returns the User-Agent of every authenticated request so far.
+func (s *Server) UserAgents() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.agents...)
 }
 
 // Posts returns the POST paths accepted so far.
@@ -78,6 +86,9 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	s.mu.Lock()
+	s.agents = append(s.agents, r.UserAgent())
+	s.mu.Unlock()
 	p := r.URL.Path
 	const blue = "/blue/rest/organizations/jenkins/"
 

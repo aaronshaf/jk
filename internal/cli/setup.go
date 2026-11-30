@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,8 +15,6 @@ import (
 	"github.com/aaronshaf/jk/internal/apperr"
 	"github.com/aaronshaf/jk/internal/config"
 )
-
-var urlInput = regexp.MustCompile(`^https?://.+`)
 
 type prompter struct {
 	ctx context.Context
@@ -233,10 +230,12 @@ func promptURL(p *prompter) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if urlInput.MatchString(u) {
-			return strings.TrimSuffix(u, "/"), nil
+		u = strings.TrimRight(u, "/")
+		if err := config.ValidateBaseURL(u); err == nil {
+			return u, nil
+		} else {
+			fmt.Fprintln(p.env.Stderr, err.Error())
 		}
-		fmt.Fprintln(p.env.Stderr, "Invalid URL format. Must start with http:// or https://")
 	}
 }
 

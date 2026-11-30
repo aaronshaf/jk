@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aaronshaf/jk/internal/apperr"
 	"github.com/aaronshaf/jk/internal/jenkins"
 	"github.com/aaronshaf/jk/internal/output"
 	"github.com/aaronshaf/jk/internal/platform"
@@ -33,13 +34,14 @@ type fakeJenkins struct {
 	console  map[string]string   // "job path/id/node" -> log
 	links    map[string]string   // "job path/id" -> sub build href
 	down     map[string]bool     // job path -> serve 500
+	code     map[string]int      // job path -> serve this status
 	requests []string
 }
 
 func newFake() *fakeJenkins {
 	return &fakeJenkins{
 		runs: map[string][]run{}, failNode: map[string][]string{},
-		console: map[string]string{}, links: map[string]string{}, down: map[string]bool{},
+		console: map[string]string{}, links: map[string]string{}, down: map[string]bool{}, code: map[string]int{},
 	}
 }
 
@@ -59,6 +61,10 @@ func (f *fakeJenkins) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		job := strings.TrimSuffix(rest, "/runs/")
 		if f.down[job] {
 			http.Error(w, "boom", 500)
+			return
+		}
+		if c := f.code[job]; c != 0 {
+			http.Error(w, "status", c)
 			return
 		}
 		var out []map[string]any
@@ -615,5 +621,49 @@ func TestNotificationQuotesCommitMessageWithoutGoEscaping(t *testing.T) {
 	}
 	if !strings.HasPrefix(body, "\"Fix \"foo\"\tbug\"\n") {
 		t.Errorf("body = %q", body)
+	}
+}
+
+func TestInitFailsWhenNothingCanBeReadForAGoodReason(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		code int
+		kind apperr.Kind
+	}{{404, apperr.KindNetwork}, {401, apperr.KindAuth}, {403, apperr.KindAuth}} {
+		w, fj, _, _ := setup(t, Options{})
+		job := "pipelines/A/typo"
+		fj.code[job] = tc.code
+		_, err := w.Init(ctx, []string{job})
+		if e, ok := apperr.As(err); !ok || e.Kind != tc.kind {
+			t.Errorf("status %d: err = %v, want kind %v", tc.code, err, tc.kind)
+		}
+	}
+}
+
+func TestInitToleratesOutageAndAnyPipelineWorking(t *testing.T) {
+	ctx := context.Background()
+	w, fj, _, _ := setup(t, Options{})
+	good, bad := "pipelines/A/main", "pipelines/A/typo"
+	fj.setRuns(good, run{1, "SUCCESS"})
+	fj.code[bad] = 404
+	if _, err := w.Init(ctx, []string{good, bad}); err != nil {
+		t.Fatalf("one working pipeline should be enough: %v", err)
+	}
+	snap := w.Snapshot()
+	if snap.Pipelines[0].Err != "" || !strings.Contains(snap.Pipelines[1].Err, "HTTP 404") {
+		t.Errorf("pipeline errors = %q / %q", snap.Pipelines[0].Err, snap.Pipelines[1].Err)
+	}
+	out := Render(snap, RenderOptions{Style: output.Styler{}, Now: time.Now(), Interval: time.Minute})
+	if !strings.Contains(out, "Error: HTTP 404") {
+		t.Errorf("render hides the error:\n%s", out)
+	}
+
+	fj.code[bad] = 0
+	fj.setRuns(bad, run{2, "SUCCESS"})
+	if _, err := w.Poll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if e := w.Snapshot().Pipelines[1].Err; e != "" {
+		t.Errorf("error should clear after a good poll, got %q", e)
 	}
 }

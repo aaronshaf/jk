@@ -19,7 +19,7 @@ func newStopCmd(env *Env) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return env.action(cmd, args, "stop", f, func(ctx context.Context, locator string) (string, error) {
-				ops, err := env.operations()
+				ops, err := env.operations(locator)
 				if err != nil {
 					return "", err
 				}
@@ -40,7 +40,7 @@ func newRetriggerCmd(env *Env) *cobra.Command {
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return env.action(cmd, args, "retrigger", f, func(ctx context.Context, locator string) (string, error) {
-				ops, err := env.operations()
+				ops, err := env.operations(locator)
 				if err != nil {
 					return "", err
 				}

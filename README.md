@@ -88,8 +88,8 @@ jk builds --urls pipelines/MyProject/main | head -1 | jk failures
 # List failed nodes (recursively traverses sub-builds by default)
 jk failures pipelines/MyProject/main/456
 
-# Pipe build number from stdin
-echo "456" | jk failures
+# Pipe a build URL or path from stdin
+echo "pipelines/MyProject/main/456" | jk failures
 
 # Only inspect the specified build (no sub-builds)
 jk failures --shallow pipelines/MyProject/main/456
