@@ -49,3 +49,10 @@ Version at build time: `go build -ldflags "-X github.com/aaronshaf/jk/internal/c
 - Pipeline paths are stored decoded (`pipelines/Team Apps/job`) and encoded per segment when
   building request URLs. Never concatenate and re-parse locator strings; pass `PipelineInfo`.
 - No real Jenkins data in tests or fixtures.
+
+## Releasing
+
+Push a tag like `v1.2.0` on `main`. `.github/workflows/release.yml` runs the tests, then GoReleaser
+builds darwin, linux and windows archives (amd64 and arm64) with `CGO_ENABLED=0`, writes
+`checksums.txt` and publishes a GitHub release with generated notes. Try it locally with
+`go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean`.

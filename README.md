@@ -34,6 +34,11 @@ jk setup
 `go install` compiles on your machine, so macOS Gatekeeper never quarantines the binary.
 Make sure `$(go env GOPATH)/bin` is on your `PATH`.
 
+**Prebuilt binaries** (no Go needed): download the archive for your OS from the
+[Releases](https://github.com/aaronshaf/jk/releases) page, check it against `checksums.txt`, and put
+`jk` on your `PATH`. On macOS, a binary downloaded in a browser is quarantined; clear it with
+`xattr -d com.apple.quarantine jk`.
+
 **Upgrading from the npm/Bun version (v0.x):** config is unchanged. See
 [CHANGELOG.md](CHANGELOG.md) for breaking changes. The main ones: exit codes follow the table
 below everywhere and unknown flags are errors.
