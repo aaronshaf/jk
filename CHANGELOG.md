@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-01
 
 - `jk doctor [build]` checks config, credentials, connectivity, TLS, the API token and the Blue
   Ocean plugin, with a fix for each failure. `--json` for scripts.
