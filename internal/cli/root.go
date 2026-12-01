@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -64,7 +65,7 @@ func Execute(ctx context.Context, args []string, env *Env) int {
 	root.SetOut(env.Stdout)
 	root.SetErr(env.Stderr)
 
-	err := root.ExecuteContext(ctx)
+	cmd, err := root.ExecuteContextC(ctx)
 	if err == nil {
 		if out.err != nil && !errors.Is(out.err, syscall.EPIPE) {
 			fmt.Fprintf(env.Stderr, "Error: could not write output: %v\n", out.err)
@@ -72,16 +73,12 @@ func Execute(ctx context.Context, args []string, env *Env) int {
 		}
 		return apperr.ExitOK
 	}
-	var already *reported
-	if errors.As(err, &already) {
-		return apperr.ExitCode(already.error)
-	}
 	verbose, _ := root.PersistentFlags().GetBool("verbose")
 	if _, ok := apperr.As(err); !ok && !errors.Is(err, apperr.ErrFailuresFound) && !errors.Is(err, context.Canceled) {
 		// Cobra's own parsing errors (unknown flag, bad value, wrong arg count).
 		err = apperr.New(apperr.KindUsage, "%s", strings.TrimPrefix(err.Error(), "Error: "))
 	}
-	env.reportError(err, verbose)
+	env.reportError(cmd, err, verbose)
 	if errors.Is(err, context.Canceled) {
 		return apperr.ExitInterrupted
 	}
@@ -99,16 +96,23 @@ func newRoot(env *Env) *cobra.Command {
 			return nil
 		},
 	}
+	// The generated completion commands capture the output writer when they are
+	// created, so it has to be set before they are.
+	root.SetOut(env.Stdout)
+	root.SetErr(env.Stderr)
 	root.SetVersionTemplate("jk {{.Version}}\n")
-	root.CompletionOptions.DisableDefaultCmd = true
+	root.CompletionOptions.HiddenDefaultCmd = false
 	root.PersistentFlags().BoolP("verbose", "v", false, "Show detailed error information")
 
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
-		if cmd == root {
+		switch {
+		case cmd == root:
 			env.showHelp("general")
-			return
+		case cmd.HasParent() && cmd.Parent().Name() == "completion":
+			env.showHelp("completion")
+		default:
+			env.showHelp(cmd.Name())
 		}
-		env.showHelp(cmd.Name())
 	})
 
 	root.AddCommand(
@@ -121,8 +125,30 @@ func newRoot(env *Env) *cobra.Command {
 		newStopCmd(env),
 		newRetriggerCmd(env),
 		newSchemaCmd(env),
+		newDoctorCmd(env),
 		newHelpCmd(env),
 	)
+
+	// Arguments are locators, not file names.
+	for _, c := range root.Commands() {
+		if c.ValidArgsFunction == nil {
+			c.ValidArgsFunction = func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+		}
+	}
+
+	root.InitDefaultCompletionCmd()
+	if c, _, err := root.Find([]string{"completion"}); err == nil && c != root {
+		c.Args = cobra.ArbitraryArgs
+		c.RunE = func(_ *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				return apperr.New(apperr.KindUsage, "unknown shell %q; use bash, zsh, fish or powershell", args[0])
+			}
+			env.showHelp("completion")
+			return nil
+		}
+	}
 	return root
 }
 
@@ -131,6 +157,16 @@ func newHelpCmd(env *Env) *cobra.Command {
 		Use:   "help [command]",
 		Short: "Show help for a command",
 		Args:  cobra.MaximumNArgs(1),
+		ValidArgsFunction: func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+			var names []string
+			for n := range helpTexts {
+				if n != "general" {
+					names = append(names, n)
+				}
+			}
+			sort.Strings(names)
+			return names, cobra.ShellCompDirectiveNoFileComp
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := "general"
 			if len(args) > 0 {

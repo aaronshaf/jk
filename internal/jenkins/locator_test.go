@@ -139,3 +139,78 @@ func TestAPIPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestBlueOceanURLsWithEncodedFolderSeparators(t *testing.T) {
+	type want struct {
+		path string
+		n    int
+		node string
+	}
+	cases := map[string]want{
+		"https://j.example.com/blue/organizations/jenkins/MyProject%2Fmain/detail/main/154928/pipeline/534":       {"pipelines/MyProject/main", 154928, "534"},
+		"https://j.example.com/blue/organizations/jenkins/Team%20Apps%2Fsample_job/detail/sample_job/43/pipeline": {"pipelines/Team Apps/sample_job", 43, ""},
+		"https://j.example.com/blue/organizations/jenkins/A%2FB%2FC/detail/C/7/":                                  {"pipelines/A/B/C", 7, ""},
+		"https://j.example.com/blue/organizations/jenkins/A%2fb/detail/b/8/artifacts":                             {"pipelines/A/b", 8, ""},
+		"https://j.example.com/blue/organizations/jenkins/Folder%2Fmulti/detail/feature%2Fx/12/pipeline/3":        {"pipelines/Folder/multi/feature%2Fx", 12, "3"},
+		"https://j.example.com/blue/organizations/jenkins/Folder%2Fmulti/detail/main/9":                           {"pipelines/Folder/multi/main", 9, ""},
+		"https://j.example.com/blue/organizations/jenkins/solo/detail/solo/5/pipeline":                            {"pipelines/solo", 5, ""},
+	}
+	for u, w := range cases {
+		info, err := ParseLocator(u)
+		if err != nil || info.Path != w.path || info.BuildNumber != w.n {
+			t.Errorf("ParseLocator(%q) = %+v, %v; want %s #%d", u, info, err, w.path, w.n)
+		}
+		if w.node != "" {
+			ni, id, err := ParseNodeURL(u)
+			if err != nil || ni.Path != w.path || ni.BuildNumber != w.n || id != w.node {
+				t.Errorf("ParseNodeURL(%q) = %+v %q, %v", u, ni, id, err)
+			}
+		}
+	}
+
+	// A multibranch branch maps to the same classic path Jenkins uses in /job/ URLs.
+	info, _ := ParseLocator("https://j/blue/organizations/jenkins/Folder%2Fmulti/detail/feature%2Fx/12/pipeline")
+	if got := ClassicStopPath(info); got != "/job/Folder/job/multi/job/feature%252Fx/12/stop" {
+		t.Errorf("classic path = %s", got)
+	}
+	viaClassic, _ := ParseLocator("https://j/job/Folder/job/multi/job/feature%252Fx/12/")
+	if viaClassic != info {
+		t.Errorf("blue ocean %+v and classic %+v URLs should agree", info, viaClassic)
+	}
+}
+
+func TestBlueOceanJobURLs(t *testing.T) {
+	for _, u := range []string{
+		"https://j/blue/organizations/jenkins/Folder%2Fjob/activity",
+		"https://j/blue/organizations/jenkins/Folder%2Fjob/activity/",
+		"https://j/blue/organizations/jenkins/Folder%2Fjob/branches",
+		"https://j/blue/organizations/jenkins/Folder%2Fjob/pr",
+		"https://j/blue/organizations/jenkins/Folder%2Fjob/",
+		"https://j/blue/organizations/jenkins/Folder%2Fjob",
+	} {
+		job, err := ParseJobLocator(u)
+		if err != nil || job.Path != "pipelines/Folder/job" {
+			t.Errorf("ParseJobLocator(%q) = %+v, %v", u, job, err)
+		}
+	}
+}
+
+func TestBlueOceanURLsRejectTraversalAndBadEscapes(t *testing.T) {
+	for _, u := range []string{
+		"https://j/blue/organizations/jenkins/%2e%2e%2Fx/detail/x/1/pipeline",
+		"https://j/blue/organizations/jenkins/A%2F..%2FB/detail/B/1/",
+		"https://j/blue/organizations/jenkins/A%2F%2e/detail/x/1/",
+		"https://j/blue/organizations/jenkins/A%ZZ/detail/A/1/",
+		"https://j/blue/organizations/jenkins/A/detail/%ZZ/1/",
+		"https://j/blue/organizations/jenkins/A%3BB/detail/B/1/",
+		"https://j/blue/organizations/jenkins/A%00B/detail/B/1/",
+	} {
+		if info, err := ParseLocator(u); err == nil {
+			t.Errorf("ParseLocator(%q) = %+v, want an error", u, info)
+		}
+	}
+	// The classic /job/ forms keep working.
+	if _, err := ParseLocator("https://j/job/A/job/B/3/"); err != nil {
+		t.Error(err)
+	}
+}

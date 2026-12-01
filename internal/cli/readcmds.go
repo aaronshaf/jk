@@ -24,6 +24,9 @@ func addFormatFlags(cmd *cobra.Command, f *formatFlags, withFormat bool) {
 	cmd.Flags().BoolVar(&f.xml, "xml", false, "Output as XML")
 	if withFormat {
 		cmd.Flags().StringVar(&f.format, "format", "", "Output format: json or xml")
+		_ = cmd.RegisterFlagCompletionFunc("format", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+			return []string{"json", "xml"}, cobra.ShellCompDirectiveNoFileComp
+		})
 		cmd.MarkFlagsMutuallyExclusive("json", "xml", "format")
 	} else {
 		cmd.MarkFlagsMutuallyExclusive("json", "xml")

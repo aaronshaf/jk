@@ -172,6 +172,37 @@ jk watch --quiet https://jenkins.example.com/job/MyProject/
 | 70 | Internal error |
 | 74 | Could not write output |
 
+## Troubleshooting
+
+`jk doctor` checks the config file, credentials, the Jenkins URL, TLS, your API token and the Blue
+Ocean plugin, and says how to fix whatever fails. `jk doctor <build>` also reads one build.
+
+```bash
+jk doctor
+jk doctor --json     # machine-readable
+```
+
+## Machine-readable errors
+
+With `--json`, `--xml` or `--format`, a failing command prints its error to stderr in that format
+and exits with the code above, so scripts never have to parse prose:
+
+```json
+{"status": "error", "action": "failures", "message": "Build not found: pipelines/MyProject/main/999"}
+```
+
+`-v` adds `url` and `cause`. `jk schema` includes the `error` shape.
+
+## Shell completion
+
+```bash
+source <(jk completion bash)                       # bash
+jk completion zsh > "${fpath[1]}/_jk"              # zsh
+jk completion fish > ~/.config/fish/completions/jk.fish
+```
+
+Completes commands, flags and values like `--format json|xml`.
+
 ## Key Features
 
 ### XML Output for LLMs
@@ -207,9 +238,12 @@ jk accepts multiple formats for identifying builds:
 - **Pipeline URL**: `https://jenkins.example.com/.../pipelines/MyProject/runs/123`
 - **Pipeline path**: `pipelines/MyProject/main/123`
 - **Pipeline with runs**: `pipelines/MyProject/main/runs/123`
+- **Blue Ocean browser URL**: `https://jenkins.example.com/blue/organizations/jenkins/Folder%2FJob/detail/Job/123/pipeline`
+  (folders are separated by `%2F`; for a multibranch job the branch segment is the branch name)
 
 **Node URLs** (for `jk console`):
-- **Blue Ocean node URL**: `https://jenkins.example.com/blue/.../pipelines/Project/Branch/detail/Branch/BuildNumber/pipeline/NodeId`
+- **Blue Ocean node URL**: `https://jenkins.example.com/blue/organizations/jenkins/Folder%2FJob/detail/Job/123/pipeline/45`
+  or `https://jenkins.example.com/blue/.../pipelines/Project/Branch/detail/Branch/BuildNumber/pipeline/NodeId`
 - **Traditional**: `<locator> <node-id>` (still supported)
 
 ### Recursive Failure Inspection (Default)

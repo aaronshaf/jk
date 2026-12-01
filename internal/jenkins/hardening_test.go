@@ -59,6 +59,8 @@ func FuzzParseLocator(f *testing.F) {
 	for _, s := range []string{
 		"https://j/job/A/job/B/12/", "pipelines/A/B/3", "pipelines/A/B/runs/3", "https://j/job/Team%20Apps/job/x/43/",
 		"https://j/blue/organizations/jenkins/pipelines/A/pipelines/B/runs/9", "", "pipelines/../x/1", "https://j/job/%2e%2e/1/",
+		"https://j/blue/organizations/jenkins/Folder%2Fmulti/detail/feature%2Fx/12/pipeline/3", "https://j/blue/organizations/jenkins/A%2F..%2FB/detail/B/1/",
+		"https://j/blue/organizations/jenkins/Folder%2Fjob/activity",
 	} {
 		f.Add(s)
 	}

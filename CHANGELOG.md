@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `jk doctor [build]` checks config, credentials, connectivity, TLS, the API token and the Blue
+  Ocean plugin, with a fix for each failure. `--json` for scripts.
+- `jk completion bash|zsh|fish|powershell` generates shell completions, including `--format` values.
+- `--json`, `--xml` and `--format` now apply to errors from `build`, `builds` and `failures` too
+  (previously only `stop` and `retrigger`). `jk schema` gains an `error` entry.
+- Blue Ocean browser URLs with `%2F` folder separators are accepted for builds, jobs and nodes,
+  for example `/blue/organizations/jenkins/Folder%2FJob/detail/Job/123/pipeline/45`.
+
 - `failures` fetches builds and logs in parallel (up to 8 requests at once). Output order is
   unchanged: a build's own failures first, then its sub-builds in link order.
 - `--tail`, `--grep` and `--smart` read logs as a stream and keep only what they print, so a

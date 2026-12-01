@@ -20,6 +20,8 @@ var helpTexts = map[string]string{
   «c:stop» <build>            Stop a running build
   «c:retrigger» <build>       Replay a build (or restart from a stage)
   «c:schema»                   Output JSON Schema for each command's --json output
+  «c:doctor»                   Check configuration, connectivity and credentials
+  «c:completion»               Generate a shell completion script
   «c:help» [command]           Show help for a command
 
 «b:Global Options:»
@@ -281,8 +283,9 @@ Output JSON Schema for each command's «c:--json» output.
   jk schema
 
 «b:Notes:»
-  The «c:console» command is excluded — it outputs raw text with no «c:--json» mode.
-  The «c:failures» schema uses $defs for the recursive subBuilds field.
+  The «c:console» command is excluded: it outputs raw text with no «c:--json» mode.
+  The «c:error» entry describes what a command prints to stderr when it fails while run
+  with «c:--json» (or «c:--format json»). With «c:--xml» the same fields are XML elements.
 `,
 	"watch": `
 «b:jk watch»
@@ -330,5 +333,52 @@ Sends system notifications when builds fail and displays a live status.
 «b:Notifications:»
   - macOS: Native notifications via osascript (with sound)
   - Linux: notify-send (requires libnotify)
+`,
+	"completion": `
+«b:jk completion»
+
+Generate a shell completion script for «c:bash», «c:zsh», «c:fish» or «c:powershell».
+
+«b:Usage:»
+  jk completion bash|zsh|fish|powershell
+
+«b:Setup:»
+  «c:bash»        source <(jk completion bash)
+              # or write it to /etc/bash_completion.d/jk
+  «c:zsh»         jk completion zsh > "${fpath[1]}/_jk"   # then restart your shell
+  «c:fish»        jk completion fish > ~/.config/fish/completions/jk.fish
+  «c:powershell»  jk completion powershell | Out-String | Invoke-Expression
+
+Completes command names, flags and values such as «c:--format json|xml».
+`,
+	"doctor": `
+«b:jk doctor»
+
+Check that jk can reach your Jenkins and that your credentials work. Each failed check says
+how to fix it.
+
+«b:Usage:»
+  jk doctor [build] [options]
+
+«b:Options:»
+  --json             Output the checks as JSON
+  --verbose, -v      Show request URLs
+  --help, -h         Show this help
+
+«b:Checks:»
+  - config file exists, is valid and is private (mode 600)
+  - credentials are present (direct or environment variables)
+  - the Jenkins URL is reachable and TLS is trusted
+  - the API token is accepted, and who it belongs to
+  - the Blue Ocean plugin is installed (needed by build, builds, failures, console, watch)
+  - an optional build you name can be read
+
+«b:Examples:»
+  jk doctor
+  jk doctor pipelines/MyProject/main/123
+  jk doctor --json
+
+Exit code is 0 when every check passes or only warns, otherwise the code of the first
+failure (2 config, 3 auth, 4 network, 5 not found).
 `,
 }
