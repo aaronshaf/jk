@@ -4,14 +4,19 @@ package jenkins
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/aaronshaf/jk/internal/apperr"
@@ -40,6 +45,9 @@ type Client struct {
 	authHeader string
 	userAgent  string
 	idle       time.Duration
+	retries    int
+	retryBase  time.Duration
+	sleep      func(context.Context, time.Duration) error
 	maxJSON    int64
 	maxText    int64
 	http       *http.Client
@@ -80,6 +88,9 @@ func NewClientWith(baseURL, authHeader string, transport http.RoundTripper) *Cli
 		authHeader: authHeader,
 		userAgent:  "jk",
 		idle:       idleTimeout,
+		retries:    maxRetries,
+		retryBase:  retryBaseDelay,
+		sleep:      sleepContext,
 		maxJSON:    maxJSONBytes,
 		maxText:    maxTextBytes,
 		http:       &http.Client{Transport: transport, CheckRedirect: guardRedirect},
@@ -152,16 +163,120 @@ func (b *idleBody) Close() error {
 	return err
 }
 
+const (
+	// GETs are retried this many times after a transient failure.
+	maxRetries     = 2
+	retryBaseDelay = 400 * time.Millisecond
+	maxRetryDelay  = 30 * time.Second
+)
+
+// retryableStatus reports statuses that mean "try again shortly".
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
+}
+
+// retryableError reports transport errors worth another attempt: resets,
+// truncated headers and timeouts. Certificate problems, unknown hosts and
+// policy refusals (such as an https to http redirect) will not fix themselves.
+func retryableError(err error) bool {
+	var cert x509.CertificateInvalidError
+	var unknown x509.UnknownAuthorityError
+	var host x509.HostnameError
+	var dns *net.DNSError
+	switch {
+	case errors.As(err, &cert), errors.As(err, &unknown), errors.As(err, &host):
+		return false
+	case errors.As(err, &dns):
+		return dns.IsTemporary || dns.IsTimeout
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.ECONNREFUSED):
+		return true
+	}
+	// url.Error is a net.Error for everything it wraps, including our own
+	// refusal to follow a redirect, so look at what it wraps.
+	var ue *neturl.Error
+	if errors.As(err, &ue) {
+		err = ue.Err
+	}
+	var op *net.OpError
+	if errors.As(err, &op) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// retryDelay honors Retry-After (seconds or an HTTP date) and otherwise backs
+// off exponentially, with a little jitter.
+func (c *Client) retryDelay(attempt int, resp *http.Response) time.Duration {
+	if resp != nil {
+		if v := resp.Header.Get("Retry-After"); v != "" {
+			if secs, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && secs >= 0 {
+				return min(time.Duration(secs)*time.Second, maxRetryDelay)
+			}
+			if t, err := http.ParseTime(v); err == nil {
+				return min(max(time.Until(t), 0), maxRetryDelay)
+			}
+		}
+	}
+	d := c.retryBase << attempt
+	return d + time.Duration(rand.Int63n(int64(d/4)+1)) //nolint:gosec // jitter, not security
+}
+
+func sleepContext(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
 func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Response, string, error) {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	url := c.baseURL + path
+	retries := 0
+	if method == http.MethodGet {
+		retries = c.retries
+	}
+	for attempt := 0; ; attempt++ {
+		resp, err := c.attempt(ctx, method, url, accept)
+		last := attempt >= retries
+		switch {
+		case err != nil && (last || ctx.Err() != nil || !retryableError(err)):
+			e := apperr.Wrap(apperr.KindNetwork, err, "Failed to fetch from Jenkins: %v", err)
+			e.URL = url
+			return nil, url, e
+		case err == nil && (last || !retryableStatus(resp.StatusCode)):
+			return resp, url, nil
+		}
+		// Transient failure: wait, then try again.
+		delay := c.retryDelay(attempt, resp)
+		if resp != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+			_ = resp.Body.Close()
+		}
+		if err := c.sleep(ctx, delay); err != nil {
+			return nil, url, apperr.Wrap(apperr.KindNetwork, err, "Failed to fetch from Jenkins: %v", err)
+		}
+	}
+}
+
+// attempt sends one request. The returned body cancels the request when it
+// goes quiet or is closed.
+func (c *Client) attempt(ctx context.Context, method, url, accept string) (*http.Response, error) {
 	reqCtx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(reqCtx, method, url, nil)
 	if err != nil {
 		cancel()
-		return nil, url, apperr.Wrap(apperr.KindNetwork, err, "Failed to build request: %v", err)
+		return nil, err
 	}
 	req.Header.Set("Authorization", c.authHeader)
 	req.Header.Set("User-Agent", c.userAgent)
@@ -175,12 +290,10 @@ func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Res
 	resp, err := client.Do(req)
 	if err != nil {
 		cancel()
-		e := apperr.Wrap(apperr.KindNetwork, err, "Failed to fetch from Jenkins: %v", err)
-		e.URL = url
-		return nil, url, e
+		return nil, err
 	}
 	resp.Body = newIdleBody(resp.Body, c.idle, cancel)
-	return resp, url, nil
+	return resp, nil
 }
 
 func statusError(resp *http.Response, method, url string) error {
@@ -229,6 +342,30 @@ func (c *Client) read(ctx context.Context, path, accept string, limit int64) ([]
 		return nil, &apperr.Error{Kind: apperr.KindNetwork, Message: fmt.Sprintf("Response from Jenkins is larger than %d MB; refusing to read it", limit>>20), URL: url}
 	}
 	return body, nil
+}
+
+// Stream sends a GET and hands the response body to fn without buffering it.
+// There is no size limit; a body that stops sending data for the idle timeout
+// still aborts. Use it for large console logs.
+func (c *Client) Stream(ctx context.Context, path, accept string, fn func(io.Reader) error) error {
+	resp, url, err := c.do(ctx, http.MethodGet, path, accept)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if err := statusError(resp, http.MethodGet, url); err != nil {
+		return err
+	}
+	if err := fn(resp.Body); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if ib, ok := resp.Body.(*idleBody); ok && ib.fired.Load() {
+			return &apperr.Error{Kind: apperr.KindNetwork, Message: fmt.Sprintf("Jenkins stopped sending data for %s", c.idle), URL: url, Err: err}
+		}
+		return err
+	}
+	return nil
 }
 
 // GetJSON fetches a JSON document.

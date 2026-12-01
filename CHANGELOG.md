@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- `failures` fetches builds and logs in parallel (up to 8 requests at once). Output order is
+  unchanged: a build's own failures first, then its sub-builds in link order.
+- `--tail`, `--grep` and `--smart` read logs as a stream and keep only what they print, so a
+  multi-hundred-megabyte log no longer has to fit in memory. `--full` alone still holds one log
+  at a time, up to 256 MB.
+- `jk console` streams the log to stdout as it arrives instead of buffering it first.
+- GET requests are retried twice on connection resets, timeouts and HTTP 429, 502, 503 and 504,
+  honoring `Retry-After`. Writes (`stop`, `retrigger`) are never retried.
+
 ## 1.0.x
 
 jk is now a single static Go binary (`go install github.com/aaronshaf/jk/cmd/jk@latest`). The
