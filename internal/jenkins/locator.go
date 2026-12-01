@@ -32,10 +32,16 @@ var (
 	jobURLNoBuildRegex        = regexp.MustCompile(`/job/([^/]+(?:/job/[^/]+)*)/?$`)
 	jobPipelineURLRegex       = regexp.MustCompile(`/pipelines/([^/]+(?:/[^/]+)*)/?$`)
 	jobPathRegex              = regexp.MustCompile(`^pipelines/([^/]+(?:/[^/]+)*)/?$`)
-	jobSeparatorRegex         = regexp.MustCompile(`/job/`)
-	pipelinesSeparatorRegex   = regexp.MustCompile(`/pipelines/`)
-	invalidPathMessage        = "Pipeline path contains invalid characters. Path separators, shell metacharacters, control characters and '.'/'..' segments are not allowed."
-	unsafeSegmentChars        = "\\/?#;&|$`<>\"'"
+	// Blue Ocean browser URLs name the folder path in one segment with %2F
+	// separators: /blue/organizations/jenkins/Folder%2Fjob/detail/job/12/pipeline/34
+	blueBuildURLRegex       = regexp.MustCompile(`/blue/organizations/jenkins/([^/]+)/detail/([^/]+)/(\d+)(?:/|$)`)
+	blueNodeURLRegex        = regexp.MustCompile(`/blue/organizations/jenkins/([^/]+)/detail/([^/]+)/(\d+)/pipeline/(\d+)`)
+	blueJobURLRegex         = regexp.MustCompile(`/blue/organizations/jenkins/([^/]+)(?:/(?:activity|branches|pr|trends))?/?$`)
+	encodedSlashRegex       = regexp.MustCompile(`(?i)%2f`)
+	jobSeparatorRegex       = regexp.MustCompile(`/job/`)
+	pipelinesSeparatorRegex = regexp.MustCompile(`/pipelines/`)
+	invalidPathMessage      = "Pipeline path contains invalid characters. Path separators, shell metacharacters, control characters and '.'/'..' segments are not allowed."
+	unsafeSegmentChars      = "\\/?#;&|$`<>\"'"
 )
 
 type pathExtractor func(m []string) string
@@ -104,6 +110,29 @@ func normalizePipelinePath(path string) (string, bool) {
 	return strings.Join(decoded, "/"), true
 }
 
+// blueOceanPath turns the folder segment and branch segment of a Blue Ocean URL
+// into a raw path. The folder segment separates folders with %2F. The branch
+// segment repeats the job name for a plain pipeline; for a multibranch job it
+// is the branch, which becomes one more path segment with its own slashes
+// encoded, the same shape Jenkins uses in /job/ URLs.
+func blueOceanPath(name, branch string) (string, bool) {
+	raw := encodedSlashRegex.ReplaceAllString(name, "/")
+	segs := strings.Split(raw, "/")
+	last, ok := decodeSegment(segs[len(segs)-1])
+	if !ok {
+		return "", false
+	}
+	b, ok := decodeSegment(branch)
+	if !ok {
+		return "", false
+	}
+	if b != last && branch != "" {
+		// Encoded twice because the raw path is decoded once more by toSafePath.
+		raw += "/" + EncodeURIComponent(EncodeURIComponent(b))
+	}
+	return raw, true
+}
+
 func toSafePath(raw, locator string) (string, error) {
 	p, ok := normalizePipelinePath("pipelines/" + raw)
 	if !ok {
@@ -129,11 +158,24 @@ func ParseLocator(locator string) (PipelineInfo, error) {
 		}
 		return PipelineInfo{Path: p, BuildNumber: n}, nil
 	}
+	if m := blueBuildURLRegex.FindStringSubmatch(locator); m != nil {
+		raw, ok := blueOceanPath(m[1], m[2])
+		n, err := strconv.Atoi(m[3])
+		if !ok || err != nil {
+			return PipelineInfo{}, apperr.New(apperr.KindUsage, "%s (locator: %s)", invalidPathMessage, locator)
+		}
+		p, perr := toSafePath(raw, locator)
+		if perr != nil {
+			return PipelineInfo{}, perr
+		}
+		return PipelineInfo{Path: p, BuildNumber: n}, nil
+	}
 	return PipelineInfo{}, apperr.New(apperr.KindUsage, `Invalid locator format. Expected one of:
   - Jenkins URL: https://jenkins.example.com/job/MyProject/123/
   - Pipeline URL: https://jenkins.example.com/.../pipelines/MyProject/runs/123
   - Pipeline path: pipelines/MyProject/123
-  - Pipeline path with runs: pipelines/MyProject/runs/123`)
+  - Pipeline path with runs: pipelines/MyProject/runs/123
+  - Blue Ocean URL: https://jenkins.example.com/blue/organizations/jenkins/Folder%%2FJob/detail/Job/123/pipeline`)
 }
 
 // ParseJobLocator parses a job locator (no build number).
@@ -149,17 +191,39 @@ func ParseJobLocator(locator string) (JobInfo, error) {
 		}
 		return JobInfo{Path: p}, nil
 	}
+	if m := blueJobURLRegex.FindStringSubmatch(locator); m != nil {
+		raw := encodedSlashRegex.ReplaceAllString(m[1], "/")
+		p, err := toSafePath(raw, locator)
+		if err != nil {
+			return JobInfo{}, err
+		}
+		return JobInfo{Path: p}, nil
+	}
 	return JobInfo{}, apperr.New(apperr.KindUsage, `Invalid job locator format. Expected one of:
   - Jenkins job URL: https://jenkins.example.com/job/MyProject/
   - Pipeline URL: https://jenkins.example.com/.../pipelines/MyProject/
-  - Pipeline path: pipelines/MyProject`)
+  - Pipeline path: pipelines/MyProject
+  - Blue Ocean URL: https://jenkins.example.com/blue/organizations/jenkins/Folder%%2FJob/activity`)
 }
 
 // ParseNodeURL parses a Blue Ocean node URL into build info and node id.
 func ParseNodeURL(u string) (PipelineInfo, string, error) {
 	m := pipelineNodeURLRegex.FindStringSubmatch(u)
 	if m == nil {
-		return PipelineInfo{}, "", apperr.New(apperr.KindUsage, `Invalid node URL format. Expected Blue Ocean pipeline node URL like:
+		if bm := blueNodeURLRegex.FindStringSubmatch(u); bm != nil {
+			raw, ok := blueOceanPath(bm[1], bm[2])
+			n, err := strconv.Atoi(bm[3])
+			if ok && err == nil {
+				if p, perr := toSafePath(raw, u); perr == nil {
+					return PipelineInfo{Path: p, BuildNumber: n}, bm[4], nil
+				} else {
+					return PipelineInfo{}, "", perr
+				}
+			}
+			return PipelineInfo{}, "", apperr.New(apperr.KindUsage, "%s (locator: %s)", invalidPathMessage, u)
+		}
+		return PipelineInfo{}, "", apperr.New(apperr.KindUsage, `Invalid node URL format. Expected a Blue Ocean pipeline node URL like:
+  https://jenkins.example.com/blue/organizations/jenkins/Folder%%2FJob/detail/Job/123/pipeline/45
   https://jenkins.example.com/blue/.../pipelines/Project/Branch/detail/Branch/BuildNumber/pipeline/NodeId`)
 	}
 	n, err := strconv.Atoi(m[2])

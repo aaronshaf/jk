@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/spf13/cobra"
 	"io"
 	"net/url"
 	"os"
@@ -98,9 +99,38 @@ func (e *Env) operations(locators ...string) (*jenkins.Operations, error) {
 	return &jenkins.Operations{Client: client}, nil
 }
 
-// reportError prints err to stderr in the style used across commands.
-func (e *Env) reportError(err error, verbose bool) {
+// structuredFormat returns "json" or "xml" when the command that failed was
+// asked for machine-readable output, so scripts get errors in the same format
+// as results.
+func structuredFormat(cmd *cobra.Command) string {
+	if cmd == nil {
+		return ""
+	}
+	flag := func(name string) bool {
+		f := cmd.Flags().Lookup(name)
+		return f != nil && f.Value.String() == "true"
+	}
+	format := ""
+	if f := cmd.Flags().Lookup("format"); f != nil {
+		format = f.Value.String()
+	}
+	switch {
+	case flag("json") || format == "json":
+		return "json"
+	case flag("xml") || format == "xml":
+		return "xml"
+	}
+	return ""
+}
+
+// reportError prints err to stderr: JSON or XML when the command was run with
+// --json, --xml or --format, plain text otherwise.
+func (e *Env) reportError(cmd *cobra.Command, err error, verbose bool) {
 	if err == nil || errors.Is(err, apperr.ErrFailuresFound) || errors.Is(err, context.Canceled) {
+		return
+	}
+	if mode := structuredFormat(cmd); mode != "" {
+		e.printStructuredError(cmd.Name(), mode, verbose, err)
 		return
 	}
 	s := e.errStyle()
@@ -132,4 +162,19 @@ func baseHost(base string) string {
 		return base
 	}
 	return u.Host
+}
+
+func (e *Env) printStructuredError(action, mode string, verbose bool, err error) {
+	r := output.ActionResult{Status: "error", Action: action, Message: err.Error()}
+	if ae, ok := apperr.As(err); ok && verbose {
+		r.URL = ae.URL
+		if ae.Err != nil {
+			r.Cause = fmt.Sprint(ae.Err)
+		}
+	}
+	if mode == "xml" {
+		fmt.Fprintln(e.Stderr, output.ActionXML(r))
+		return
+	}
+	fmt.Fprintln(e.Stderr, output.JSON(r))
 }

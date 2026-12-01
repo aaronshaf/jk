@@ -238,6 +238,10 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 }
 
 func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Response, string, error) {
+	return c.doFollow(ctx, method, path, accept, method == http.MethodGet)
+}
+
+func (c *Client) doFollow(ctx context.Context, method, path, accept string, follow bool) (*http.Response, string, error) {
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
@@ -247,7 +251,7 @@ func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Res
 		retries = c.retries
 	}
 	for attempt := 0; ; attempt++ {
-		resp, err := c.attempt(ctx, method, url, accept)
+		resp, err := c.attempt(ctx, method, url, accept, follow)
 		last := attempt >= retries
 		switch {
 		case err != nil && (last || ctx.Err() != nil || !retryableError(err)):
@@ -271,7 +275,7 @@ func (c *Client) do(ctx context.Context, method, path, accept string) (*http.Res
 
 // attempt sends one request. The returned body cancels the request when it
 // goes quiet or is closed.
-func (c *Client) attempt(ctx context.Context, method, url, accept string) (*http.Response, error) {
+func (c *Client) attempt(ctx context.Context, method, url, accept string, follow bool) (*http.Response, error) {
 	reqCtx, cancel := context.WithCancel(ctx)
 	req, err := http.NewRequestWithContext(reqCtx, method, url, nil)
 	if err != nil {
@@ -284,7 +288,7 @@ func (c *Client) attempt(ctx context.Context, method, url, accept string) (*http
 		req.Header.Set("Accept", accept)
 	}
 	client := c.http
-	if method == http.MethodPost {
+	if !follow {
 		client = c.noRedirect
 	}
 	resp, err := client.Do(req)
@@ -342,6 +346,25 @@ func (c *Client) read(ctx context.Context, path, accept string, limit int64) ([]
 		return nil, &apperr.Error{Kind: apperr.KindNetwork, Message: fmt.Sprintf("Response from Jenkins is larger than %d MB; refusing to read it", limit>>20), URL: url}
 	}
 	return body, nil
+}
+
+// ProbeResult is the outcome of a single unfollowed GET.
+type ProbeResult struct {
+	Status   int
+	Location string
+	Header   http.Header
+}
+
+// Probe sends one GET without following redirects and reports the status,
+// without treating error statuses as failures. It exists for diagnostics.
+func (c *Client) Probe(ctx context.Context, path string) (ProbeResult, error) {
+	resp, _, err := c.doFollow(ctx, http.MethodGet, path, "application/json", false)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return ProbeResult{Status: resp.StatusCode, Location: resp.Header.Get("Location"), Header: resp.Header}, nil
 }
 
 // Stream sends a GET and hands the response body to fn without buffering it.

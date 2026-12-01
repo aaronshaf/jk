@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"sync"
@@ -188,5 +189,72 @@ func TestWatchSplitsMultiLineStdinIntoLocators(t *testing.T) {
 	arg, _ := watchLocators(context.Background(), env, []string{"pipelines/X/y"})
 	if len(arg) != 1 || arg[0] != "pipelines/X/y" {
 		t.Errorf("args should win over stdin: %q", arg)
+	}
+}
+
+func TestEveryStructuredCommandReportsErrorsInItsFormat(t *testing.T) {
+	newServer(t)
+	cases := []struct {
+		name string
+		args []string
+		code int
+		msg  string
+	}{
+		{"build json", []string{"build", "--json", "pipelines/Proj/nope/1"}, apperr.ExitNotFound, "Build not found"},
+		{"builds json", []string{"builds", "--json", "pipelines/Proj/nope"}, apperr.ExitNotFound, "Job not found"},
+		{"builds format", []string{"builds", "--format", "json", "pipelines/Proj/nope"}, apperr.ExitNotFound, "Job not found"},
+		{"failures json", []string{"failures", "--json", "pipelines/Proj/nope/1"}, apperr.ExitNotFound, "Build not found"},
+		{"bad locator", []string{"failures", "--json", "garbage"}, apperr.ExitUsage, "Invalid locator format"},
+		{"stop json", []string{"stop", "--json", "pipelines/Proj/nope/1"}, apperr.ExitNotFound, "Build not found"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := jk(t, "", c.args...)
+			r.wantCode(t, c.code)
+			var payload map[string]string
+			if err := json.Unmarshal([]byte(r.stderr), &payload); err != nil {
+				t.Fatalf("stderr is not JSON: %v\n%s", err, r.stderr)
+			}
+			if payload["status"] != "error" || payload["action"] != c.args[0] || !strings.Contains(payload["message"], c.msg) {
+				t.Errorf("payload = %v", payload)
+			}
+			if r.stdout != "" {
+				t.Errorf("stdout should be empty, got %q", r.stdout)
+			}
+		})
+	}
+
+	x := jk(t, "", "failures", "--xml", "pipelines/Proj/nope/1")
+	x.wantCode(t, apperr.ExitNotFound)
+	x.wantErr(t, `<result status="error" action="failures">`, "<message>Build not found")
+
+	// Plain text without a structured flag, and for commands that have none.
+	if p := jk(t, "", "build", "pipelines/Proj/nope/1"); !strings.HasPrefix(p.stderr, "Error: Build not found") {
+		t.Errorf("human mode stderr = %q", p.stderr)
+	}
+	if c := jk(t, "", "console", "pipelines/Proj/nope/1", "5"); !strings.HasPrefix(c.stderr, "Error:") {
+		t.Errorf("console stderr = %q", c.stderr)
+	}
+}
+
+func TestStructuredErrorsKeepVerboseDetailsAndExitCodes(t *testing.T) {
+	newServer(t)
+	r := jk(t, "", "build", "--json", "-v", "pipelines/Proj/boom/5")
+	r.wantCode(t, apperr.ExitNetwork)
+	var payload map[string]string
+	if err := json.Unmarshal([]byte(r.stderr), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["url"] == "" || !strings.Contains(payload["message"], "HTTP 500") {
+		t.Errorf("payload = %v", payload)
+	}
+
+	// The error shape is part of `jk schema`.
+	var schemas map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(jk(t, "", "schema").stdout), &schemas); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := schemas["error"]; !ok {
+		t.Error("schema is missing the error entry")
 	}
 }

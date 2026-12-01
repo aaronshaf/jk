@@ -97,6 +97,13 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch p {
+	case "/api/json":
+		w.Header().Set("X-Jenkins", "2.440.1")
+		writeJSON(w, `{"mode":"NORMAL"}`)
+	case "/me/api/json":
+		writeJSON(w, `{"id":"tester","fullName":"Test User"}`)
+	case blue:
+		writeJSON(w, `[]`)
 	case blue + "pipelines/Proj/main/runs/10/nodes/":
 		writeJSON(w, nodes10)
 	case blue + "pipelines/Proj/sub/runs/3/nodes/":

@@ -2,12 +2,9 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/spf13/cobra"
 
-	"github.com/aaronshaf/jk/internal/apperr"
 	"github.com/aaronshaf/jk/internal/output"
 )
 
@@ -53,10 +50,9 @@ func newRetriggerCmd(env *Env) *cobra.Command {
 	return cmd
 }
 
-// action runs a write command. Failures are rendered in the requested format
-// on stderr, then returned so the exit code reflects the error kind.
+// action runs a write command. Failures are returned and Execute renders them
+// in the requested format.
 func (e *Env) action(cmd *cobra.Command, args []string, name string, f formatFlags, do func(context.Context, string) (string, error)) error {
-	verbose, _ := cmd.Flags().GetBool("verbose")
 	locator, err := e.locator(cmd.Context(), args, "build", name)
 	if err != nil {
 		return err
@@ -67,11 +63,7 @@ func (e *Env) action(cmd *cobra.Command, args []string, name string, f formatFla
 	}
 	okMsg, err := do(cmd.Context(), locator)
 	if err != nil {
-		if mode == "human" || errors.Is(err, context.Canceled) {
-			return err
-		}
-		e.printActionError(name, mode, verbose, err)
-		return &reported{err}
+		return err
 	}
 	switch mode {
 	case "xml":
@@ -83,23 +75,3 @@ func (e *Env) action(cmd *cobra.Command, args []string, name string, f formatFla
 	}
 	return nil
 }
-
-func (e *Env) printActionError(name, mode string, verbose bool, err error) {
-	r := output.ActionResult{Status: "error", Action: name, Message: err.Error()}
-	if ae, ok := apperr.As(err); ok && verbose {
-		r.URL = ae.URL
-		if ae.Err != nil {
-			r.Cause = fmt.Sprint(ae.Err)
-		}
-	}
-	if mode == "xml" {
-		fmt.Fprintln(e.Stderr, output.ActionXML(r))
-		return
-	}
-	fmt.Fprintln(e.Stderr, output.JSON(r))
-}
-
-// reported wraps an error that was already printed in a machine format.
-type reported struct{ error }
-
-func (r *reported) Unwrap() error { return r.error }
