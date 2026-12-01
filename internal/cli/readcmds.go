@@ -255,13 +255,10 @@ func newFailuresCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wantConsole := f.full || f.tail > 0 || f.grep != "" || f.smart
-			failures, err := ops.FailureReport(cmd.Context(), locator, wantConsole, !f.shallow)
+			console := consoleFilter(f, re)
+			failures, err := ops.FailureReport(cmd.Context(), locator, jenkins.FailureOptions{Recursive: !f.shallow, Console: console})
 			if err != nil {
 				return err
-			}
-			for i := range failures {
-				failures[i].ConsoleOutput = filterConsole(failures[i].ConsoleOutput, f, re)
 			}
 			switch mode {
 			case "xml":
@@ -269,7 +266,7 @@ func newFailuresCmd(env *Env) *cobra.Command {
 			case "json":
 				env.println(output.FailuresJSON(failures))
 			default:
-				env.println(output.FailuresText(env.outStyle(), failures, wantConsole))
+				env.println(output.FailuresText(env.outStyle(), failures, console != nil))
 			}
 			if len(failures) > 0 {
 				return apperr.ErrFailuresFound
@@ -379,11 +376,10 @@ func newConsoleCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out, err := ops.NodeConsole(cmd.Context(), info, nodeID)
-			if err != nil {
+			if err := ops.StreamNodeConsole(cmd.Context(), info, nodeID, env.Stdout); err != nil {
 				return err
 			}
-			env.println(out)
+			env.println("")
 			return nil
 		},
 	}

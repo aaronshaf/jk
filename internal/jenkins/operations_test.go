@@ -2,11 +2,13 @@ package jenkins
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aaronshaf/jk/internal/apperr"
 )
@@ -15,7 +17,9 @@ func opsFor(t *testing.T, h http.HandlerFunc) *Operations {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &Operations{Client: NewClientWith(srv.URL, "Basic x", nil)}
+	c := NewClientWith(srv.URL, "Basic x", nil)
+	c.sleep = func(context.Context, time.Duration) error { return nil }
+	return &Operations{Client: c}
 }
 
 func TestRecursiveFailuresHandleCyclesAndMissingSubBuilds(t *testing.T) {
@@ -34,7 +38,7 @@ func TestRecursiveFailuresHandleCyclesAndMissingSubBuilds(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
-	got, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", false, true)
+	got, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", FailureOptions{Recursive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +59,7 @@ func TestRecursiveStopsOnRealErrors(t *testing.T) {
 		}
 		w.WriteHeader(500)
 	})
-	_, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", false, true)
+	_, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", FailureOptions{Recursive: true})
 	if kindOf(err) != apperr.KindNetwork {
 		t.Errorf("err = %v, want network error", err)
 	}
@@ -69,14 +73,14 @@ func TestShallowFailureReportAndConsoleFetchError(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`[{"id":"1","displayName":"A","result":"FAILURE","state":"FINISHED","actions":[]}]`))
 	})
-	r, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", false, false)
+	r, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", FailureOptions{})
 	if err != nil || len(r) != 1 || r[0].ConsoleOutput != nil {
 		t.Fatalf("report = %+v err=%v", r, err)
 	}
-	if _, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", true, false); kindOf(err) != apperr.KindNetwork {
+	if _, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", FailureOptions{Console: readAll}); kindOf(err) != apperr.KindNetwork {
 		t.Errorf("console error = %v", err)
 	}
-	if _, err := ops.FailureReport(context.Background(), "bad", false, false); kindOf(err) != apperr.KindUsage {
+	if _, err := ops.FailureReport(context.Background(), "bad", FailureOptions{}); kindOf(err) != apperr.KindUsage {
 		t.Errorf("locator error = %v", err)
 	}
 }
@@ -110,4 +114,9 @@ func TestOperationErrorMapping(t *testing.T) {
 			t.Errorf("%s with bad locator: %v", name, err)
 		}
 	}
+}
+
+func readAll(r io.Reader) (string, error) {
+	b, err := io.ReadAll(r)
+	return string(b), err
 }

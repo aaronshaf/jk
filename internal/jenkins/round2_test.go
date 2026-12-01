@@ -155,7 +155,7 @@ func TestFailureReportSurvivesNodeWithoutLog(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
-	got, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", true, false)
+	got, err := ops.FailureReport(context.Background(), "pipelines/P/a/1", FailureOptions{Console: readAll})
 	if err != nil || len(got) != 2 {
 		t.Fatalf("reports=%v err=%v", got, err)
 	}

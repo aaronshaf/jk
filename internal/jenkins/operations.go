@@ -2,8 +2,9 @@ package jenkins
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
+	"sync"
 
 	"github.com/aaronshaf/jk/internal/apperr"
 )
@@ -53,6 +54,18 @@ func (o *Operations) NodeConsole(ctx context.Context, info PipelineInfo, nodeID 
 		return "", err
 	}
 	return out, nil
+}
+
+// StreamNodeConsole copies a node's console log to w as it arrives.
+func (o *Operations) StreamNodeConsole(ctx context.Context, info PipelineInfo, nodeID string, w io.Writer) error {
+	err := o.Client.Stream(ctx, NodeConsoleAPIPath(info, nodeID), "text/plain", func(r io.Reader) error {
+		_, err := io.Copy(w, r)
+		return err
+	})
+	if isStatus(err, 404) {
+		return apperr.New(apperr.KindNotFound, "Node not found: %s in build %s/%d", nodeID, info.Path, info.BuildNumber)
+	}
+	return err
 }
 
 // Builds lists recent builds of a job.
@@ -105,79 +118,196 @@ func (o *Operations) Retrigger(ctx context.Context, locator, stage string) error
 	return nil
 }
 
-// FailureReport lists failed nodes of a build. Recursive also walks sub-builds.
-func (o *Operations) FailureReport(ctx context.Context, locator string, includeConsole, recursive bool) ([]FailureReport, error) {
-	info, err := ParseLocator(locator)
+// DefaultConcurrency bounds parallel requests during failure collection.
+const DefaultConcurrency = 8
+
+// FailureOptions controls FailureReport.
+type FailureOptions struct {
+	// Recursive also collects failures of sub-builds.
+	Recursive bool
+	// Console, when set, fetches each failed node's log and stores whatever
+	// it returns as the report's console output. The reader streams, so a
+	// filter that keeps only a few lines never holds the whole log.
+	Console func(io.Reader) (string, error)
+	// Concurrency bounds parallel requests; zero means DefaultConcurrency.
+	Concurrency int
+}
+
+// FailureReport lists the failed nodes of a build and, optionally, of its
+// sub-builds. Requests run in parallel but the result order is the same as a
+// sequential depth-first walk: a build's own failures first, then those of its
+// sub-builds in link order.
+func (o *Operations) FailureReport(ctx context.Context, locator string, opts FailureOptions) ([]FailureReport, error) {
+	root, err := ParseLocator(locator)
 	if err != nil {
 		return nil, err
 	}
-	if !recursive {
-		nodes, err := o.Nodes(ctx, info)
+	conc := opts.Concurrency
+	if conc <= 0 {
+		conc = DefaultConcurrency
+	}
+	graph := o.crawl(ctx, root, opts.Recursive, conc)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// Walk the fetched builds in depth-first order, which fixes the output
+	// order and the first error to report.
+	type pending struct {
+		info PipelineInfo
+		node BuildNode
+	}
+	var order []pending
+	visited := map[string]bool{}
+	var walk func(info PipelineInfo, isRoot bool) error
+	walk = func(info PipelineInfo, isRoot bool) error {
+		k := buildKey(info)
+		if visited[k] {
+			return nil
+		}
+		visited[k] = true
+		res := graph[k]
+		if res.err != nil {
+			// A sub-build that no longer exists is skipped.
+			if e, ok := apperr.As(res.err); !isRoot && ok && e.Kind == apperr.KindNotFound {
+				return nil
+			}
+			return res.err
+		}
+		for _, n := range res.nodes {
+			if n.Result != nil && *n.Result == "FAILURE" {
+				order = append(order, pending{info, n})
+			}
+		}
+		if opts.Recursive {
+			for _, sub := range subBuildLinks(res.nodes) {
+				if err := walk(sub, false); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(root, true); err != nil {
+		return nil, err
+	}
+
+	reports := make([]FailureReport, len(order))
+	for i, p := range order {
+		reports[i] = FailureReport{
+			Pipeline:    p.info.Path,
+			BuildNumber: p.info.BuildNumber,
+			NodeID:      p.node.ID,
+			DisplayName: p.node.DisplayName,
+			Result:      *p.node.Result,
+			URL:         NodeWebURL(o.Client.BaseURL(), p.info, p.node.ID),
+		}
+	}
+	if opts.Console == nil {
+		return reports, nil
+	}
+	errs := make([]error, len(order))
+	parallel(ctx, conc, len(order), func(i int) {
+		var out string
+		err := o.Client.Stream(ctx, NodeConsoleAPIPath(order[i].info, order[i].node.ID), "text/plain", func(r io.Reader) error {
+			var ferr error
+			out, ferr = opts.Console(r)
+			return ferr
+		})
+		switch {
+		case isStatus(err, 404):
+			// A node without a log (skipped or still queued) should not hide
+			// the other failures.
+		case err != nil:
+			errs[i] = err
+		default:
+			reports[i].ConsoleOutput = &out
+		}
+	})
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for _, err := range errs {
 		if err != nil {
 			return nil, err
 		}
-		return o.reportsFor(ctx, info, nodes, includeConsole)
-	}
-	return o.recursive(ctx, info, includeConsole, map[string]bool{})
-}
-
-func (o *Operations) reportsFor(ctx context.Context, info PipelineInfo, nodes []BuildNode, includeConsole bool) ([]FailureReport, error) {
-	reports := []FailureReport{}
-	for _, n := range nodes {
-		if n.Result == nil || *n.Result != "FAILURE" {
-			continue
-		}
-		r := FailureReport{
-			Pipeline:    info.Path,
-			BuildNumber: info.BuildNumber,
-			NodeID:      n.ID,
-			DisplayName: n.DisplayName,
-			Result:      *n.Result,
-			URL:         NodeWebURL(o.Client.BaseURL(), info, n.ID),
-		}
-		if includeConsole {
-			out, err := o.Client.GetText(ctx, NodeConsoleAPIPath(info, n.ID))
-			switch {
-			case isStatus(err, 404):
-				// A node without a log (skipped or still queued) should not
-				// hide the other failures.
-			case err != nil:
-				return nil, err
-			default:
-				r.ConsoleOutput = &out
-			}
-		}
-		reports = append(reports, r)
 	}
 	return reports, nil
 }
 
-func (o *Operations) recursive(ctx context.Context, info PipelineInfo, includeConsole bool, visited map[string]bool) ([]FailureReport, error) {
-	key := fmt.Sprintf("%s/%d", info.Path, info.BuildNumber)
-	if visited[key] {
-		return []FailureReport{}, nil
-	}
-	visited[key] = true
+func buildKey(info PipelineInfo) string { return fmt.Sprintf("%s/%d", info.Path, info.BuildNumber) }
 
-	nodes, err := o.Nodes(ctx, info)
-	if err != nil {
-		return nil, err
-	}
-	reports, err := o.reportsFor(ctx, info, nodes, includeConsole)
-	if err != nil {
-		return nil, err
-	}
-	for _, sub := range subBuildLinks(nodes) {
-		subReports, err := o.recursive(ctx, sub, includeConsole, visited)
-		if err != nil {
-			if e, ok := apperr.As(err); ok && e.Kind == apperr.KindNotFound && !errors.Is(err, context.Canceled) {
-				continue
-			}
-			return nil, err
+type buildResult struct {
+	nodes []BuildNode
+	err   error
+}
+
+// crawl fetches the root build and, when recursive, every build reachable
+// through sub-build links, at most conc requests at a time. Each build is
+// fetched once, however many links point at it.
+func (o *Operations) crawl(ctx context.Context, root PipelineInfo, recursive bool, conc int) map[string]buildResult {
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		results = map[string]buildResult{}
+		claimed = map[string]bool{}
+		sem     = make(chan struct{}, conc)
+		visit   func(info PipelineInfo)
+	)
+	visit = func(info PipelineInfo) {
+		k := buildKey(info)
+		mu.Lock()
+		if claimed[k] {
+			mu.Unlock()
+			return
 		}
-		reports = append(reports, subReports...)
+		claimed[k] = true
+		mu.Unlock()
+
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			nodes, err := o.Nodes(ctx, info)
+			<-sem
+			mu.Lock()
+			results[k] = buildResult{nodes, err}
+			mu.Unlock()
+			if err == nil && recursive {
+				for _, sub := range subBuildLinks(nodes) {
+					visit(sub)
+				}
+			}
+		}()
 	}
-	return reports, nil
+	visit(root)
+	wg.Wait()
+	return results
+}
+
+// parallel runs fn(0..n-1) with at most conc running at once.
+func parallel(ctx context.Context, conc, n int, fn func(i int)) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, conc)
+	for i := 0; i < n; i++ {
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		}
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			fn(i)
+		}(i)
+	}
+	wg.Wait()
 }
 
 func subBuildLinks(nodes []BuildNode) []PipelineInfo {

@@ -15,7 +15,9 @@ func serve(t *testing.T, h http.HandlerFunc) *Client {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return NewClientWith(srv.URL+"/", "Basic abc", nil)
+	c := NewClientWith(srv.URL+"/", "Basic abc", nil)
+	c.sleep = func(context.Context, time.Duration) error { return nil }
+	return c
 }
 
 func kindOf(err error) apperr.Kind {
@@ -136,6 +138,7 @@ func TestClientTransportAndCancel(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	c := NewClientWith(srv.URL, "x", nil)
+	c.sleep = func(context.Context, time.Duration) error { return nil }
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
