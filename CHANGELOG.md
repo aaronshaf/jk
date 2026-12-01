@@ -11,7 +11,7 @@ byte-for-byte identical to 0.x on every success path, except where listed below.
 
 | Area | Before | Now |
 | --- | --- | --- |
-| Exit codes | Everything before the command ran exited 1 | ADR 0015 is enforced everywhere: 2 config, 3 auth, 4 network, 5 not found, 64 usage, 70 internal. `jk failures` still exits 1 when it finds failures. |
+| Exit codes | Everything before the command ran exited 1 | The exit codes below are enforced everywhere: 2 config, 3 auth, 4 network, 5 not found, 64 usage, 70 internal. `jk failures` still exits 1 when it finds failures. |
 | Flags | Unknown flags and bad values were silently ignored | Strict parsing. Unknown flags, bad values and conflicting `--json`/`--xml`/`--format` exit 64. |
 | `--grep` | JavaScript regex with a heuristic ReDoS check | RE2 (linear time, no lookarounds or backreferences). The heuristic check is gone. Patterns over 200 characters are still rejected. |
 | `jk failures --tail/--grep/--smart` | Console output fetched but hidden in human mode | Shown in human mode too. |
