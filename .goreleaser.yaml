@@ -1,0 +1,39 @@
+version: 2
+project_name: jk
+
+before:
+  hooks:
+    - go mod tidy -diff
+
+builds:
+  - id: jk
+    main: ./cmd/jk
+    binary: jk
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X github.com/aaronshaf/jk/internal/cli.Version=v{{ .Version }}
+
+archives:
+  - id: jk
+    formats: [tar.gz]
+    name_template: "jk_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github-native
+
+release:
+  draft: false
