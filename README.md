@@ -35,8 +35,8 @@ jk setup
 Make sure `$(go env GOPATH)/bin` is on your `PATH`.
 
 **Upgrading from the npm/Bun version (v0.x):** config is unchanged. See
-[ADR 0016](docs/adr/0016-rewrite-in-go.md) for breaking changes. The main one: exit codes now
-follow [ADR 0015](docs/adr/0015-exit-codes-for-scripting.md) everywhere and unknown flags are errors.
+[CHANGELOG.md](CHANGELOG.md) for breaking changes. The main ones: exit codes follow the table
+below everywhere and unknown flags are errors.
 
 **Getting a Jenkins API Token:**
 1. Log in to Jenkins in your browser

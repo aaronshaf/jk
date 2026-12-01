@@ -1,7 +1,7 @@
 # Development
 
 jk is a Go CLI (module `github.com/aaronshaf/jk`). It replaced a TypeScript implementation in
-v1.0.0; see [ADR 0016](docs/adr/0016-rewrite-in-go.md). The v0.x TypeScript sources are in git
+v1.0.0; see [CHANGELOG.md](CHANGELOG.md). The v0.x TypeScript sources are in git
 history (tag `v1.0.0^`).
 
 ## Layout
