@@ -1,26 +1,13 @@
-# ADR 0016: Rewrite jk in Go
+# Changelog
 
-Status: accepted. Supersedes 0001 (Effect), 0002 (Bun), 0004 (arg parser) and 0005 (Effect Schema).
+## 1.0.x
 
-## Context
+jk is now a single static Go binary (`go install github.com/aaronshaf/jk/cmd/jk@latest`). The
+npm package and its TypeScript library API are retired. The config file
+(`~/.config/jk/config.json`) is unchanged, and `--json`, `--xml` and human output are
+byte-for-byte identical to 0.x on every success path, except where listed below.
 
-jk was a TypeScript CLI that needed Bun or Node and a global npm install. It is a thin
-REST client, so the runtime added install friction and no capability.
-
-## Decision
-
-Rewrite jk in Go as a single static binary. Ship it as v1.0.0, a deliberate breaking release.
-
-- Install with `go install github.com/aaronshaf/jk/cmd/jk@latest`. Release archives and a
-  Homebrew tap can be added later without code changes.
-- `--json`, `--xml` and human output are byte-for-byte identical to the TypeScript version for
-  every success path. Before v1.0.0 a test ran both implementations against the same fake Jenkins
-  (46 cases) and the locator parser was checked against a recorded corpus
-  (`testdata/locator_corpus.json`, still replayed in CI).
-- The config file (`~/.config/jk/config.json`) is unchanged, so no migration is needed.
-- The npm package and its TypeScript library API are retired.
-
-## Intentional breaking changes
+### Breaking changes from 0.x
 
 | Area | Before | Now |
 | --- | --- | --- |
@@ -49,8 +36,16 @@ Rewrite jk in Go as a single static binary. Ship it as v1.0.0, a deliberate brea
 | Color | Based on stdout only | Per stream, and `NO_COLOR` is honored. |
 | `XDG_CONFIG_HOME` | A sibling like `/home/bob-evil` passed the "inside home" check for `/home/bob` | Path-boundary check. |
 
-## Consequences
+### Exit codes
 
-- One binary per platform, no runtime. Cross-compiles with `CGO_ENABLED=0`.
-- Scripts that depended on exit code 1 for config or usage errors must update.
-- The TypeScript sources were removed after v1.0.0 was tagged. They remain in git history.
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Failures found (`jk failures`) |
+| 2 | Configuration error |
+| 3 | Authentication error |
+| 4 | Network error or unexpected server response |
+| 5 | Build, job or node not found |
+| 64 | Invalid usage or locator |
+| 70 | Internal error |
+| 74 | Could not write output |
