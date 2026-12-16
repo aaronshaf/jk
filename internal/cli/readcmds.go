@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -29,7 +30,9 @@ func addFormatFlags(cmd *cobra.Command, f *formatFlags, withFormat bool) {
 		})
 		cmd.MarkFlagsMutuallyExclusive("json", "xml", "format")
 	} else {
-		cmd.MarkFlagsMutuallyExclusive("json", "xml")
+		cmd.Flags().StringVar(&f.format, "format", "", "")
+		_ = cmd.Flags().MarkHidden("format")
+		cmd.MarkFlagsMutuallyExclusive("json", "xml", "format")
 	}
 }
 
@@ -48,6 +51,9 @@ func (f formatFlags) resolve() (string, error) {
 
 func newBuildCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var infoMode bool
+	var setDesc string
+	var toggleKeep, deleteBuild, termBuild, killBuild bool
 	cmd := &cobra.Command{
 		Use:   "build <build>",
 		Short: "Show build information and status",
@@ -66,6 +72,62 @@ func newBuildCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if deleteBuild {
+				if err := ops.DeleteBuild(cmd.Context(), locator); err != nil {
+					return err
+				}
+				return printActionOK(env, mode, "build-delete", "Build deleted")
+			}
+			if termBuild {
+				if err := ops.TermBuild(cmd.Context(), locator); err != nil {
+					return err
+				}
+				return printActionOK(env, mode, "build-term", "Build terminated")
+			}
+			if killBuild {
+				if err := ops.KillBuild(cmd.Context(), locator); err != nil {
+					return err
+				}
+				return printActionOK(env, mode, "build-kill", "Build killed")
+			}
+			if cmd.Flags().Changed("description") {
+				if err := ops.SetBuildDescription(cmd.Context(), locator, setDesc); err != nil {
+					return err
+				}
+				return printActionOK(env, mode, "build-description", "Build description updated")
+			}
+			if toggleKeep {
+				if err := ops.ToggleKeepLog(cmd.Context(), locator); err != nil {
+					return err
+				}
+				return printActionOK(env, mode, "build-keep-log", "Toggled keep-log")
+			}
+			if infoMode {
+				info, err := ops.BuildInfo(cmd.Context(), locator)
+				if err != nil {
+					return err
+				}
+				switch mode {
+				case "json":
+					env.println(output.JSON(info))
+				case "xml":
+					env.println(output.GenericXML("buildInfo", "item", info))
+				default:
+					fmt.Fprintf(env.Stdout, "%s (%s, building=%v, duration=%s, keepLog=%v)\n",
+						output.CleanLine(info.FullDisplayName), info.Result, info.Building,
+						output.FormatDuration(float64(info.Duration)), info.KeepLog)
+					if info.Description != "" {
+						fmt.Fprintf(env.Stdout, "  Description: %s\n", output.CleanLine(info.Description))
+					}
+					for _, c := range info.Causes {
+						fmt.Fprintf(env.Stdout, "  Cause:       %s\n", output.CleanLine(c))
+					}
+					for _, p := range info.Parameters {
+						fmt.Fprintf(env.Stdout, "  Param:       %s=%v\n", p.Name, p.Value)
+					}
+				}
+				return nil
+			}
 			nodes, err := ops.BuildNodes(cmd.Context(), locator)
 			if err != nil {
 				return err
@@ -75,6 +137,13 @@ func newBuildCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, false)
+	cmd.Flags().BoolVar(&infoMode, "info", false, "Fetch classic build metadata (causes, parameters, artifacts, keepLog) in 1 request")
+	cmd.Flags().StringVar(&setDesc, "description", "", "Set the build description")
+	cmd.Flags().BoolVar(&toggleKeep, "keep-log", false, "Toggle 'keep this build forever'")
+	cmd.Flags().BoolVar(&deleteBuild, "delete", false, "Delete this build (POST /doDelete)")
+	cmd.Flags().BoolVar(&termBuild, "term", false, "Terminate a stuck pipeline build (POST /term)")
+	cmd.Flags().BoolVar(&killBuild, "kill", false, "Force-kill a stuck pipeline build (POST /kill)")
+	cmd.MarkFlagsMutuallyExclusive("info", "description", "keep-log", "delete", "term", "kill")
 	return cmd
 }
 
@@ -356,14 +425,47 @@ func filterConsole(out *string, f failuresFlags, grep *regexp.Regexp) *string {
 }
 
 func newConsoleCmd(env *Env) *cobra.Command {
-	return &cobra.Command{
-		Use:   "console <build> <node-id> | <node-url>",
-		Short: "Get console output for a node",
+	var classic, follow bool
+	cmd := &cobra.Command{
+		Use:   "console <build> [<node-id>] | <node-url>",
+		Short: "Get console output for a node or entire build",
 		Args:  cobra.MaximumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			locator, err := env.locator(cmd.Context(), args, "build or node-url", "console")
 			if err != nil {
 				return err
+			}
+			ops, err := env.operations(locator)
+			if err != nil {
+				return err
+			}
+			if follow {
+				var offset int64
+				for {
+					chunk, err := ops.ProgressiveConsole(cmd.Context(), locator, offset)
+					if err != nil {
+						return err
+					}
+					if chunk.Text != "" {
+						fmt.Fprint(env.Stdout, chunk.Text)
+					}
+					offset = chunk.NextStart
+					if !chunk.MoreData {
+						break
+					}
+					select {
+					case <-cmd.Context().Done():
+						return cmd.Context().Err()
+					case <-time.After(time.Second):
+					}
+				}
+				return nil
+			}
+			if classic {
+				if err := ops.StreamBuildConsole(cmd.Context(), locator, env.Stdout); err != nil {
+					return err
+				}
+				return nil
 			}
 			var info jenkins.PipelineInfo
 			var nodeID string
@@ -375,10 +477,6 @@ func newConsoleCmd(env *Env) *cobra.Command {
 			} else if info, nodeID, err = jenkins.ParseNodeURL(locator); err != nil {
 				return err
 			}
-			ops, err := env.operations(locator)
-			if err != nil {
-				return err
-			}
 			if err := ops.StreamNodeConsole(cmd.Context(), info, nodeID, env.Stdout); err != nil {
 				return err
 			}
@@ -386,6 +484,9 @@ func newConsoleCmd(env *Env) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&classic, "classic", false, "Fetch full classic /consoleText for the build (no node-id required)")
+	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Stream live build output via /logText/progressiveText until finished")
+	return cmd
 }
 
 func newSchemaCmd(env *Env) *cobra.Command {

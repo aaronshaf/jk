@@ -135,7 +135,7 @@ func blueOceanPath(name, branch string) (string, bool) {
 
 func toSafePath(raw, locator string) (string, error) {
 	p, ok := normalizePipelinePath("pipelines/" + raw)
-	if !ok {
+	if !ok || p == "pipelines" {
 		return "", apperr.New(apperr.KindUsage, "%s (locator: %s)", invalidPathMessage, locator)
 	}
 	return p, nil

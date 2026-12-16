@@ -19,11 +19,13 @@ import (
 // Version is set at build time with -ldflags "-X github.com/aaronshaf/jk/internal/cli.Version=...".
 var Version = ""
 
+var readBuildInfo = debug.ReadBuildInfo
+
 func version() string {
 	if Version != "" {
 		return Version
 	}
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+	if bi, ok := readBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
 		return bi.Main.Version
 	}
 	return "dev"
@@ -103,6 +105,7 @@ func newRoot(env *Env) *cobra.Command {
 	root.SetVersionTemplate("jk {{.Version}}\n")
 	root.CompletionOptions.HiddenDefaultCmd = false
 	root.PersistentFlags().BoolP("verbose", "v", false, "Show detailed error information")
+	root.PersistentFlags().StringVar(&env.Profile, "profile", env.Profile, "Named profile from ~/.config/jk/config.json (or JK_PROFILE)")
 
 	root.SetHelpFunc(func(cmd *cobra.Command, _ []string) {
 		switch {
@@ -124,6 +127,30 @@ func newRoot(env *Env) *cobra.Command {
 		newWatchCmd(env),
 		newStopCmd(env),
 		newRetriggerCmd(env),
+		newJobsCmd(env),
+		newJobCmd(env),
+		newFolderCmd(env),
+		newRunsCmd(env),
+		newChangesCmd(env),
+		newFingerprintCmd(env),
+		newScriptCmd(env),
+		newTriggerCmd(env),
+		newQueueCmd(env),
+		newTestsCmd(env),
+		newArtifactsCmd(env),
+		newStagesCmd(env),
+		newInputCmd(env),
+		newAgentsCmd(env),
+		newLabelCmd(env),
+		newViewsCmd(env),
+		newUsersCmd(env),
+		newPluginsCmd(env),
+		newCredentialsCmd(env),
+		newSystemCmd(env),
+		newServerCmd(env),
+		newAPICmd(env),
+		newProfilesCmd(env),
+		newMCPCmd(env),
 		newSchemaCmd(env),
 		newDoctorCmd(env),
 		newHelpCmd(env),
