@@ -47,6 +47,7 @@ func staticResources() []resourceDef {
 		{URI: "jenkins://profiles", Name: "Configured Profiles", Description: "Named profiles in ~/.config/jk/config.json", MimeType: "application/json"},
 		{URI: "jenkins://schema/types.d.ts", Name: "MCP Code Mode TypeScript Declarations", Description: "TypeScript declarations for jk MCP tools", MimeType: "text/plain"},
 		{URI: "jenkins://schema/tools.json", Name: "MCP Tool & Event Catalog", Description: "Machine-readable catalog of jk MCP tools and SEP-3415 event types", MimeType: "application/json"},
+		{URI: "jenkins://schema/cli.json", Name: "CLI JSON Output Schema", Description: "JSON Schema for jk CLI --json outputs", MimeType: "application/json"},
 	}
 }
 
@@ -122,6 +123,8 @@ func (s *Server) readResource(ctx context.Context, rawURI string) (mimeType, tex
 		}
 		b, _ := json.MarshalIndent(catalog, "", "  ")
 		return "application/json", string(b), nil
+	case "schema/cli.json":
+		return s.runResourceJSON(ctx, []string{"schema"}, profile)
 	}
 
 	if u.Host == "builds" {

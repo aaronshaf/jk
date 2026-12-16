@@ -106,3 +106,162 @@ func TestCov100WatchLeavesUnchangedResourcesAlone(t *testing.T) {
 		t.Fatalf("unchanged resource must not notify: %s", out.String())
 	}
 }
+
+func TestCov100MCPParityAdditions(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. jenkins://schema/cli.json resource
+	var gotArgs []string
+	srv := NewServer("1.0.0", func(_ context.Context, args []string, _, _ string) (string, string, int) {
+		gotArgs = append([]string(nil), args...)
+		return `{"schema":"ok"}`, "", 0
+	})
+	mime, text, err := srv.readResource(ctx, "jenkins://schema/cli.json")
+	if err != nil || mime != "application/json" || !strings.Contains(text, `"schema":"ok"`) {
+		t.Fatalf("readResource schema/cli.json = (%q, %q, %v)", mime, text, err)
+	}
+	if len(gotArgs) != 1 || gotArgs[0] != "schema" {
+		t.Fatalf("expected [schema], got %v", gotArgs)
+	}
+
+	// 2. completion/complete for view and agent
+	compSrv := NewServer("1.0.0", func(_ context.Context, args []string, _, _ string) (string, string, int) {
+		switch args[0] {
+		case "views":
+			return `[{"name":"All"},{"name":"Release"}]`, "", 0
+		case "agents":
+			return `[{"displayName":"Built-In Node"},{"displayName":"linux-arm64"}]`, "", 0
+		default:
+			return `[]`, "", 0
+		}
+	})
+	resView, rpcErr := compSrv.handleCompletionComplete(ctx, json.RawMessage(`{"ref":{"type":"ref/prompt","name":"triage-job"},"argument":{"name":"view","value":"rel"}}`))
+	if rpcErr != nil {
+		t.Fatalf("view completion error: %v", rpcErr)
+	}
+	viewComp := resView.(map[string]any)["completion"].(map[string]any)["values"].([]string)
+	if len(viewComp) != 1 || viewComp[0] != "Release" {
+		t.Fatalf("unexpected view completion: %v", viewComp)
+	}
+
+	resAgent, rpcErr := compSrv.handleCompletionComplete(ctx, json.RawMessage(`{"ref":{"type":"ref/prompt","name":"triage-job"},"argument":{"name":"agent","value":"lin"}}`))
+	if rpcErr != nil {
+		t.Fatalf("agent completion error: %v", rpcErr)
+	}
+	agentComp := resAgent.(map[string]any)["completion"].(map[string]any)["values"].([]string)
+	if len(agentComp) != 1 || agentComp[0] != "linux-arm64" {
+		t.Fatalf("unexpected agent completion: %v", agentComp)
+	}
+
+	// 3. Tool builders for all newly added MCP parity branches
+	toolsByName := map[string]toolDef{}
+	for _, td := range registeredTools() {
+		toolsByName[td.Name] = td
+	}
+
+	cases := []struct {
+		tool    string
+		args    map[string]any
+		wantErr bool
+		wantHas []string
+	}{
+		{
+			tool:    "jenkins_artifacts",
+			args:    map[string]any{"build": "job/a/1", "relative_path": "out/app.txt"},
+			wantHas: []string{"artifacts", "--download", "out/app.txt", "job/a/1"},
+		},
+		{
+			tool:    "jenkins_input_action",
+			args:    map[string]any{"build": "job/a/1", "input_id": "Gate", "action": "proceed", "params": map[string]any{"ENV": "prod"}},
+			wantHas: []string{"input", "--json", "--proceed", "Gate", "-p", "ENV=prod", "job/a/1"},
+		},
+		{
+			tool:    "jenkins_job_action",
+			args:    map[string]any{"job": "my-job", "action": "description", "description": "updated"},
+			wantHas: []string{"job", "--description", "updated", "--json", "my-job"},
+		},
+		{
+			tool:    "jenkins_job_action",
+			args:    map[string]any{"job": "my-job", "action": "wipe-workspace"},
+			wantHas: []string{"job", "--wipe-workspace", "--json", "my-job"},
+		},
+		{
+			tool:    "jenkins_job_action",
+			args:    map[string]any{"job": "my-org", "action": "scan"},
+			wantHas: []string{"job", "--scan", "--json", "my-org"},
+		},
+		{
+			tool:    "jenkins_agent_action",
+			args:    map[string]any{"name": "node-1", "action": "set-config", "xml_data": "<slave/>"},
+			wantHas: []string{"agents", "--set-config", "node-1", "--xml-data", "<slave/>", "--json"},
+		},
+		{
+			tool:    "jenkins_view_action",
+			args:    map[string]any{"view": "Main", "action": "set-config", "xml_data": "<hudson.model.ListView/>"},
+			wantHas: []string{"views", "--set-config", "Main", "--xml-data", "<hudson.model.ListView/>", "--json"},
+		},
+		{
+			tool:    "jenkins_system_action",
+			args:    map[string]any{"action": "restart"},
+			wantHas: []string{"system", "--restart", "--json"},
+		},
+		{
+			tool:    "jenkins_system_action",
+			args:    map[string]any{"action": "reload"},
+			wantHas: []string{"system", "--reload", "--json"},
+		},
+		{
+			tool:    "jenkins_doctor",
+			args:    map[string]any{},
+			wantHas: []string{"doctor", "--json"},
+		},
+		{
+			tool:    "jenkins_doctor",
+			args:    map[string]any{"build": "job/a/1"},
+			wantHas: []string{"doctor", "--json", "job/a/1"},
+		},
+		{
+			tool:    "jenkins_profile_action",
+			args:    map[string]any{"action": "use", "name": "staging"},
+			wantHas: []string{"profiles", "use", "--json", "staging"},
+		},
+		{
+			tool:    "jenkins_profile_action",
+			args:    map[string]any{"action": "delete", "name": "old"},
+			wantHas: []string{"profiles", "delete", "--json", "old"},
+		},
+		{
+			tool:    "jenkins_profile_action",
+			args:    map[string]any{"action": "use"},
+			wantErr: true,
+		},
+		{
+			tool:    "jenkins_profile_action",
+			args:    map[string]any{"action": "bogus", "name": "x"},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		td, ok := toolsByName[tc.tool]
+		if !ok {
+			t.Fatalf("missing tool %q", tc.tool)
+		}
+		args, _, err := td.BuildArgs(tc.args)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("%s(%v): expected error, got args %v", tc.tool, tc.args, args)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s(%v): unexpected error: %v", tc.tool, tc.args, err)
+		}
+		joined := strings.Join(args, " ")
+		for _, want := range tc.wantHas {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("%s(%v): args %q missing %q", tc.tool, tc.args, joined, want)
+			}
+		}
+	}
+}

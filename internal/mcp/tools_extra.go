@@ -192,16 +192,17 @@ func extraRegisteredTools() []toolDef {
 		{
 			Name:        "jenkins_job_action",
 			Title:       "Manage Job Lifecycle",
-			Description: "Create, copy, update config.xml, rename, enable, disable, or delete a Jenkins job.",
+			Description: "Create, copy, update config.xml, rename, set description, wipe workspace, scan, enable, disable, or delete a Jenkins job.",
 			InputSchema: jsonSchema{
 				Type: "object",
 				Properties: withProfileProp(map[string]schemaProp{
-					"action":    {Type: "string", Description: "create, copy, set-config, rename, enable, disable, or delete", Enum: []string{"create", "copy", "set-config", "rename", "enable", "disable", "delete"}},
-					"job":       {Type: "string", Description: "Target job locator (for set-config, rename, enable, disable, delete)"},
-					"name":      {Type: "string", Description: "New job name (for create, copy, rename)"},
-					"folder":    {Type: "string", Description: "Optional parent folder locator (for create, copy)"},
-					"copy_from": {Type: "string", Description: "Source job name (for copy)"},
-					"xml_data":  {Type: "string", Description: "config.xml content (for create, set-config)"},
+					"action":      {Type: "string", Description: "create, copy, set-config, rename, description, wipe-workspace, scan, enable, disable, or delete", Enum: []string{"create", "copy", "set-config", "rename", "description", "wipe-workspace", "scan", "enable", "disable", "delete"}},
+					"job":         {Type: "string", Description: "Target job locator"},
+					"name":        {Type: "string", Description: "New job name (for create, copy, rename)"},
+					"folder":      {Type: "string", Description: "Optional parent folder locator (for create, copy)"},
+					"copy_from":   {Type: "string", Description: "Source job name (for copy)"},
+					"xml_data":    {Type: "string", Description: "config.xml content (for create, set-config)"},
+					"description": {Type: "string", Description: "Job description text (for action=description)"},
 				}),
 				Required: []string{"action"},
 			},
@@ -226,6 +227,12 @@ func extraRegisteredTools() []toolDef {
 					return []string{"job", "--xml-data", strArg(a, "xml_data"), "--json", strArg(a, "job")}, "", nil
 				case "rename":
 					return []string{"job", "--rename", strArg(a, "name"), "--json", strArg(a, "job")}, "", nil
+				case "description":
+					return []string{"job", "--description", strArg(a, "description"), "--json", strArg(a, "job")}, "", nil
+				case "wipe-workspace":
+					return []string{"job", "--wipe-workspace", "--json", strArg(a, "job")}, "", nil
+				case "scan":
+					return []string{"job", "--scan", "--json", strArg(a, "job")}, "", nil
 				case "enable":
 					return []string{"job", "--enable", "--json", strArg(a, "job")}, "", nil
 				case "disable":
@@ -240,13 +247,14 @@ func extraRegisteredTools() []toolDef {
 		{
 			Name:        "jenkins_agent_action",
 			Title:       "Manage Jenkins Agent",
-			Description: "Toggle offline status, launch/reconnect, or delete a Jenkins agent node.",
+			Description: "Toggle offline status, update config.xml, launch/reconnect, or delete a Jenkins agent node.",
 			InputSchema: jsonSchema{
 				Type: "object",
 				Properties: withProfileProp(map[string]schemaProp{
-					"name":    {Type: "string", Description: "Agent name"},
-					"action":  {Type: "string", Description: "toggle-offline, launch, or delete", Enum: []string{"toggle-offline", "launch", "delete"}},
-					"message": {Type: "string", Description: "Offline reason message (for toggle-offline)"},
+					"name":     {Type: "string", Description: "Agent name"},
+					"action":   {Type: "string", Description: "toggle-offline, set-config, launch, or delete", Enum: []string{"toggle-offline", "set-config", "launch", "delete"}},
+					"message":  {Type: "string", Description: "Offline reason message (for toggle-offline)"},
+					"xml_data": {Type: "string", Description: "Agent config.xml payload (for set-config)"},
 				}),
 				Required: []string{"name", "action"},
 			},
@@ -264,6 +272,8 @@ func extraRegisteredTools() []toolDef {
 						args = append(args, "--message", m)
 					}
 					return args, "", nil
+				case "set-config":
+					return []string{"agents", "--set-config", n, "--xml-data", strArg(a, "xml_data"), "--json"}, "", nil
 				case "launch":
 					return []string{"agents", "--launch", n, "--json"}, "", nil
 				case "delete":
@@ -276,13 +286,14 @@ func extraRegisteredTools() []toolDef {
 		{
 			Name:        "jenkins_view_action",
 			Title:       "Manage Jenkins Views",
-			Description: "Create a view, add/remove a job in a view, or delete a view.",
+			Description: "Create a view, update config.xml, add/remove a job in a view, or delete a view.",
 			InputSchema: jsonSchema{
 				Type: "object",
 				Properties: withProfileProp(map[string]schemaProp{
-					"action": {Type: "string", Description: "create, add-job, remove-job, or delete", Enum: []string{"create", "add-job", "remove-job", "delete"}},
-					"view":   {Type: "string", Description: "View name"},
-					"job":    {Type: "string", Description: "Job name (for add-job / remove-job)"},
+					"action":   {Type: "string", Description: "create, set-config, add-job, remove-job, or delete", Enum: []string{"create", "set-config", "add-job", "remove-job", "delete"}},
+					"view":     {Type: "string", Description: "View name"},
+					"job":      {Type: "string", Description: "Job name (for add-job / remove-job)"},
+					"xml_data": {Type: "string", Description: "View config.xml payload (for set-config)"},
 				}),
 				Required: []string{"action", "view"},
 			},
@@ -296,6 +307,8 @@ func extraRegisteredTools() []toolDef {
 				switch act {
 				case "create":
 					return []string{"views", "--create", v, "--json"}, "", nil
+				case "set-config":
+					return []string{"views", "--set-config", v, "--xml-data", strArg(a, "xml_data"), "--json"}, "", nil
 				case "delete":
 					return []string{"views", "--delete", v, "--json"}, "", nil
 				case "add-job":
@@ -309,12 +322,12 @@ func extraRegisteredTools() []toolDef {
 		},
 		{
 			Name:        "jenkins_system_action",
-			Title:       "Manage Controller Quiet-Down / Restart",
-			Description: "Put Jenkins into quiet-down mode, cancel quiet-down, or schedule a safe restart.",
+			Title:       "Manage Controller Quiet-Down / Restart / Reload",
+			Description: "Put Jenkins into quiet-down mode, cancel quiet-down, schedule a safe restart, trigger immediate restart, or reload configuration from disk.",
 			InputSchema: jsonSchema{
 				Type: "object",
 				Properties: withProfileProp(map[string]schemaProp{
-					"action": {Type: "string", Description: "quiet-down, cancel-quiet-down, or safe-restart", Enum: []string{"quiet-down", "cancel-quiet-down", "safe-restart"}},
+					"action": {Type: "string", Description: "quiet-down, cancel-quiet-down, safe-restart, restart, or reload", Enum: []string{"quiet-down", "cancel-quiet-down", "safe-restart", "restart", "reload"}},
 					"reason": {Type: "string", Description: "Reason message (for quiet-down)"},
 				}),
 				Required: []string{"action"},
@@ -333,6 +346,10 @@ func extraRegisteredTools() []toolDef {
 					return []string{"system", "--cancel-quiet-down", "--json"}, "", nil
 				case "safe-restart":
 					return []string{"system", "--safe-restart", "--json"}, "", nil
+				case "restart":
+					return []string{"system", "--restart", "--json"}, "", nil
+				case "reload":
+					return []string{"system", "--reload", "--json"}, "", nil
 				default:
 					return nil, "", fmt.Errorf("unknown system action")
 				}

@@ -245,12 +245,13 @@ func registeredTools() []toolDef {
 		},
 		{
 			Name:        "jenkins_artifacts",
-			Title:       "List Build Artifacts",
-			Description: "List archived artifacts for a build.",
+			Title:       "List or Download Build Artifacts",
+			Description: "List archived artifacts for a build, or download a single artifact by relative_path.",
 			InputSchema: jsonSchema{
 				Type: "object",
 				Properties: withProfileProp(map[string]schemaProp{
-					"build": {Type: "string", Description: "Build URL or pipeline locator"},
+					"build":         {Type: "string", Description: "Build URL or pipeline locator"},
+					"relative_path": {Type: "string", Description: "Optional artifact relativePath to download as text"},
 				}),
 				Required: []string{"build"},
 			},
@@ -260,6 +261,9 @@ func registeredTools() []toolDef {
 				b := strArg(a, "build")
 				if b == "" {
 					return nil, "", fmt.Errorf("build is required")
+				}
+				if rp := strArg(a, "relative_path"); rp != "" {
+					return []string{"artifacts", "--download", rp, b}, "", nil
 				}
 				return []string{"artifacts", "--json", b}, "", nil
 			},
@@ -532,13 +536,14 @@ func registeredTools() []toolDef {
 		{
 			Name:        "jenkins_input_action",
 			Title:       "Approve or Abort Pipeline Input",
-			Description: "Approve (proceed) or abort a paused pipeline input step.",
+			Description: "Approve (proceed, optionally with params) or abort a paused pipeline input step.",
 			InputSchema: jsonSchema{
 				Type: "object",
 				Properties: withProfileProp(map[string]schemaProp{
 					"build":    {Type: "string", Description: "Build URL or pipeline locator"},
 					"input_id": {Type: "string", Description: "Input step ID"},
 					"action":   {Type: "string", Description: "proceed or abort", Enum: []string{"proceed", "abort"}},
+					"params":   {Type: "object", Description: "Optional key-value input parameters (for action=proceed)"},
 				}),
 				Required: []string{"build", "input_id", "action"},
 			},
@@ -553,7 +558,11 @@ func registeredTools() []toolDef {
 				}
 				switch act {
 				case "proceed":
-					return []string{"input", "--json", "--proceed", id, b}, "", nil
+					args := []string{"input", "--json", "--proceed", id}
+					if pm, ok := a["params"].(map[string]any); ok {
+						args = appendSortedParams(args, pm)
+					}
+					return append(args, b), "", nil
 				case "abort":
 					return []string{"input", "--json", "--abort", id, b}, "", nil
 				default:

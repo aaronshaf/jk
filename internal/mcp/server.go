@@ -606,6 +606,34 @@ func (s *Server) handleCompletionComplete(ctx context.Context, params json.RawMe
 				}
 			}
 		}
+	case "view":
+		stdout, _, code := s.run(ctx, []string{"views", "--json"}, "", "")
+		if code == 0 {
+			var views []struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal([]byte(stdout), &views) == nil {
+				for _, v := range views {
+					if prefix == "" || strings.HasPrefix(strings.ToLower(v.Name), prefix) {
+						candidates = append(candidates, v.Name)
+					}
+				}
+			}
+		}
+	case "agent":
+		stdout, _, code := s.run(ctx, []string{"agents", "--json"}, "", "")
+		if code == 0 {
+			var agents []struct {
+				DisplayName string `json:"displayName"`
+			}
+			if json.Unmarshal([]byte(stdout), &agents) == nil {
+				for _, a := range agents {
+					if prefix == "" || strings.HasPrefix(strings.ToLower(a.DisplayName), prefix) {
+						candidates = append(candidates, a.DisplayName)
+					}
+				}
+			}
+		}
 	}
 	hasMore := false
 	if len(candidates) > 50 {

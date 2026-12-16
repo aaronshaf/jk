@@ -222,5 +222,54 @@ func extra100Tools() []toolDef {
 				return []string{"views", "--config", n}, "", nil
 			},
 		},
+		{
+			Name:        "jenkins_doctor",
+			Title:       "Diagnose Jenkins Connectivity & Auth",
+			Description: "Run non-destructive jk doctor checks for config, credentials, TLS, Jenkins version, and Blue Ocean availability.",
+			InputSchema: jsonSchema{
+				Type: "object",
+				Properties: withProfileProp(map[string]schemaProp{
+					"build": {Type: "string", Description: "Optional build URL or locator to verify read access"},
+				}),
+			},
+			Annotations: ro,
+			ReadOnly:    true,
+			BuildArgs: func(a map[string]any) ([]string, string, error) {
+				args := []string{"doctor", "--json"}
+				if b := strArg(a, "build"); b != "" {
+					args = append(args, b)
+				}
+				return args, "", nil
+			},
+		},
+		{
+			Name:        "jenkins_profile_action",
+			Title:       "Switch or Delete Named Profile",
+			Description: "Set the default profile (use) or delete a named profile from ~/.config/jk/config.json.",
+			InputSchema: jsonSchema{
+				Type: "object",
+				Properties: map[string]schemaProp{
+					"action": {Type: "string", Description: "use or delete", Enum: []string{"use", "delete"}},
+					"name":   {Type: "string", Description: "Profile name"},
+				},
+				Required: []string{"action", "name"},
+			},
+			Annotations: rw,
+			ReadOnly:    false,
+			BuildArgs: func(a map[string]any) ([]string, string, error) {
+				act, n := strArg(a, "action"), strArg(a, "name")
+				if n == "" {
+					return nil, "", fmt.Errorf("name is required")
+				}
+				switch act {
+				case "use":
+					return []string{"profiles", "use", "--json", n}, "", nil
+				case "delete":
+					return []string{"profiles", "delete", "--json", n}, "", nil
+				default:
+					return nil, "", fmt.Errorf("action must be use or delete")
+				}
+			},
+		},
 	}
 }

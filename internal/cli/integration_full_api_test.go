@@ -343,10 +343,14 @@ func TestLocalJenkinsCompleteAPIAndMCPStream(t *testing.T) {
 	}
 	srv := mcp.NewServer("test", runner, mcp.WithPollInterval(300*time.Millisecond))
 
-	// Test completion/complete + progress notifications over stdio
+	// Test completion/complete + progress notifications + doctor + schema/cli.json over stdio
 	reqs := strings.Join([]string{
 		`{"jsonrpc":"2.0","id":1,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"triage-job"},"argument":{"name":"job","value":"pass"}}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"jenkins_load","arguments":{},"_meta":{"progressToken":"p-1"}}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"jenkins_doctor","arguments":{}}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"jenkins://schema/cli.json"}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"triage-job"},"argument":{"name":"view","value":"all"}}}`,
+		`{"jsonrpc":"2.0","id":6,"method":"completion/complete","params":{"ref":{"type":"ref/prompt","name":"triage-job"},"argument":{"name":"agent","value":"built"}}}`,
 	}, "\n") + "\n"
 	var out bytes.Buffer
 	if err := srv.Serve(context.Background(), strings.NewReader(reqs), &out); err != nil {
@@ -358,6 +362,12 @@ func TestLocalJenkinsCompleteAPIAndMCPStream(t *testing.T) {
 	}
 	if !strings.Contains(rawOut, "notifications/progress") {
 		t.Fatalf("expected notifications/progress in MCP output:\n%s", rawOut)
+	}
+	if !strings.Contains(rawOut, `"id":3`) || !strings.Contains(rawOut, `"id":4`) {
+		t.Fatalf("expected jenkins_doctor and schema/cli.json responses:\n%s", rawOut)
+	}
+	if !strings.Contains(rawOut, "Built-In") {
+		t.Fatalf("expected agent completion to return Built-In Node:\n%s", rawOut)
 	}
 
 	// Test live events/stream push notification while triggering a real build!
