@@ -1,0 +1,56 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzz_time:
+        description: Fuzz time per target
+        required: false
+        default: "5m"
+
+permissions:
+  contents: read
+
+jobs:
+  # Newest Jenkins lines, to catch API changes before users do.
+  jenkins-latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        jenkins-image:
+          - jenkins/jenkins:lts-jdk21
+          - jenkins/jenkins:lts-jdk25
+          - jenkins/jenkins:jdk21
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/jenkins-sandbox
+        with:
+          image: ${{ matrix.jenkins-image }}
+
+  # Much longer than the per-PR smoke run.
+  fuzz-long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Fuzz
+        env:
+          FUZZ_TIME: ${{ inputs.fuzz_time || '5m' }}
+        run: make fuzz FUZZ_TIME="$FUZZ_TIME"
+      - name: Keep failing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-corpus
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: ignore
