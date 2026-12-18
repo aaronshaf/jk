@@ -217,6 +217,10 @@ func waitLocalBuildDone(t *testing.T, j localJenkinsEnv, jobPath string, buildNu
 	t.Helper()
 	jp := jobAPIPath(jobPath)
 	deadline := time.Now().Add(90 * time.Second)
+	// A pipeline can report an interim result (such as UNSTABLE from a junit
+	// step) between steps, so wait until the same result is seen repeatedly.
+	var last string
+	stable := 0
 	for time.Now().Before(deadline) {
 		body, st := jenkinsAdminRequest(t, j, http.MethodGet, fmt.Sprintf("%s/%d/api/json?tree=building,inProgress,result", jp, buildNum), "", "")
 		if st == http.StatusOK {
@@ -226,8 +230,18 @@ func waitLocalBuildDone(t *testing.T, j localJenkinsEnv, jobPath string, buildNu
 				Result     string `json:"result"`
 			}
 			if json.Unmarshal(body, &b) == nil && !b.Building && !b.InProgress && b.Result != "" {
-				return b.Result
+				if b.Result == last {
+					stable++
+				} else {
+					last, stable = b.Result, 1
+				}
+				if stable >= 3 {
+					return b.Result
+				}
+				time.Sleep(300 * time.Millisecond)
+				continue
 			}
+			stable = 0
 		}
 		time.Sleep(300 * time.Millisecond)
 	}

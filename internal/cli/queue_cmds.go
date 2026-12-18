@@ -11,6 +11,7 @@ import (
 
 func newQueueCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	cmd := &cobra.Command{
 		Use:   "queue",
 		Short: "Inspect or cancel items in the Jenkins build queue",
@@ -28,6 +29,7 @@ func newQueueCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			items = paginate(env, items, pg)
 			switch mode {
 			case "json":
 				env.println(output.JSON(items))
@@ -46,6 +48,7 @@ func newQueueCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "queue items")
 
 	var cf formatFlags
 	cancelCmd := &cobra.Command{

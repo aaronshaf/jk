@@ -9,6 +9,7 @@ import (
 
 func newViewsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var createName, deleteName, addJob, removeJob, configName, setConfigName, xmlInline, xmlFile string
 	cmd := &cobra.Command{
 		Use:   "views [name]",
@@ -71,6 +72,7 @@ func newViewsCmd(env *Env) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				detail.Jobs = paginate(env, detail.Jobs, pg)
 				return printStructured(env, mode, "view", "job", detail, func() {
 					fmt.Fprintf(env.Stdout, "%s (%d jobs)\n", output.CleanLine(detail.Name), len(detail.Jobs))
 					for _, j := range detail.Jobs {
@@ -82,6 +84,7 @@ func newViewsCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			views = paginate(env, views, pg)
 			return printStructured(env, mode, "views", "view", views, func() {
 				for _, v := range views {
 					fmt.Fprintf(env.Stdout, "  %-20s %s\n", output.CleanLine(v.Name), v.URL)
@@ -90,6 +93,7 @@ func newViewsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "views")
 	cmd.Flags().StringVar(&createName, "create", "", "Create a new ListView")
 	cmd.Flags().StringVar(&deleteName, "delete", "", "Delete a view")
 	cmd.Flags().StringVar(&addJob, "add-job", "", "Add a job name to <name> view")

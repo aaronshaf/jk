@@ -395,3 +395,55 @@ func TestLocalJenkinsCompleteAPIAndMCPStream(t *testing.T) {
 		t.Fatalf("expected live notifications/events/event push for jenkins.build.completed, got:\n%s", streamOut.String())
 	}
 }
+
+func TestLocalJenkinsPagination(t *testing.T) {
+	requireLocalJenkins(t)
+
+	names := func(out string) []string {
+		var entries []struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal([]byte(out), &entries); err != nil {
+			t.Fatalf("invalid jobs JSON %q: %v", out, err)
+		}
+		var got []string
+		for _, e := range entries {
+			got = append(got, e.Name)
+		}
+		return got
+	}
+
+	all := jk(t, "", "jobs", "--json")
+	all.wantCode(t, apperr.ExitOK)
+	want := names(all.stdout)
+	if len(want) < 4 {
+		t.Fatalf("sandbox should seed at least 4 jobs, got %v", want)
+	}
+
+	first := jk(t, "", "jobs", "--limit", "2", "--json")
+	first.wantCode(t, apperr.ExitOK)
+	first.wantErr(t, "--offset 2")
+	if got := names(first.stdout); len(got) != 2 {
+		t.Fatalf("limit 2 returned %v", got)
+	}
+
+	var walked []string
+	for offset := 0; offset < len(want); offset += 2 {
+		page := jk(t, "", "jobs", "--limit", "2", "--offset", fmt.Sprint(offset), "--json")
+		page.wantCode(t, apperr.ExitOK)
+		walked = append(walked, names(page.stdout)...)
+	}
+	if strings.Join(walked, ",") != strings.Join(want, ",") {
+		t.Fatalf("paged walk = %v, want %v", walked, want)
+	}
+
+	tail := jk(t, "", "jobs", "--offset", fmt.Sprint(len(want)-1), "--json")
+	tail.wantCode(t, apperr.ExitOK)
+	if got := names(tail.stdout); len(got) != 1 {
+		t.Fatalf("offset-only tail = %v", got)
+	}
+
+	plugins := jk(t, "", "plugins", "--limit", "3", "--json")
+	plugins.wantCode(t, apperr.ExitOK)
+	plugins.wantErr(t, "--offset 3")
+}

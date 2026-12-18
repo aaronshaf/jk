@@ -147,6 +147,8 @@ List recent builds for a Jenkins job (no build number required).
 
 «b:Options:»
   --limit N          Number of builds to show (default: 5, max: 100)
+  --offset N         Skip the N newest builds (page through history)
+  --all              Fetch every build (ignores --limit)
   --urls             Output only URLs (one per line, for piping)
   --xml              Output as XML (for LLM consumption)
   --json             Output as JSON (for scripting/parsing)
@@ -156,6 +158,7 @@ List recent builds for a Jenkins job (no build number required).
 «b:Examples:»
   jk builds https://jenkins.example.com/job/MyProject/
   jk builds pipelines/MyProject/main --limit 10
+  jk builds pipelines/MyProject/main --limit 10 --offset 10
   jk builds --xml pipelines/MyProject/main
   jk builds --json pipelines/MyProject/main
   jk builds --urls pipelines/MyProject/main | head -1

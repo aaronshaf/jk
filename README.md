@@ -79,12 +79,31 @@ jk builds https://jenkins.example.com/job/MyProject/
 # Show more builds (default: 5, max: 100)
 jk builds --limit 10 pipelines/MyProject/main
 
+# Page through older builds, or fetch them all
+jk builds --limit 20 --offset 20 pipelines/MyProject/main
+jk builds --all pipelines/MyProject/main
+
 # Get structured output for automation
 jk builds --format xml pipelines/MyProject/main
 jk builds --format json pipelines/MyProject/main
 
 # Output only URLs (useful for piping to other commands)
 jk builds --urls pipelines/MyProject/main | head -1 | jk failures
+```
+
+### Paging Long Lists
+
+List commands take `--limit N` and `--offset N`: `jobs`, `queue`, `agents`, `views` (and the jobs in
+one view), `plugins`, `users`, `credentials`, `runs`, `changes`, `input`, `artifacts` and `tests`
+(test cases). `jobs` and `builds` page on the Jenkins server, so a large controller is not read in
+full. When more results exist, `jk` prints `More results: ... --offset N` on stderr; stdout and
+`--json`/`--xml` output keep their shape. MCP tools for the same lists take `limit` and `offset`,
+and the result carries `_meta` with `hasMore` and `nextOffset`.
+
+```bash
+jk jobs --limit 50
+jk jobs --limit 50 --offset 50
+jk plugins --limit 20 --offset 40 --json
 ```
 
 ### Inspect Failures

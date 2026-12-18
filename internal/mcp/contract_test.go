@@ -44,6 +44,11 @@ func TestToolsMapToRealCLICommands(t *testing.T) {
 			variants = next
 		}
 		for _, args := range variants {
+			for _, k := range []string{"limit", "offset"} {
+				if _, ok := tool.Props[k]; ok {
+					args[k] = 2
+				}
+			}
 			for _, r := range tool.Required {
 				if _, ok := args[r]; !ok {
 					args[r] = sample(tool.Props[r], tool.Enums[r])

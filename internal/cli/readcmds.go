@@ -202,8 +202,8 @@ func (e *Env) printBuild(nodes []jenkins.BuildNode, mode string, verbose bool) {
 
 func newBuildsCmd(env *Env) *cobra.Command {
 	var f formatFlags
-	var limit int
-	var urls bool
+	var limit, offset int
+	var urls, all bool
 	cmd := &cobra.Command{
 		Use:   "builds <job>",
 		Short: "List recent builds for a job",
@@ -221,17 +221,26 @@ func newBuildsCmd(env *Env) *cobra.Command {
 			if limit < 1 {
 				return apperr.New(apperr.KindUsage, "--limit must be a positive number")
 			}
+			if offset < 0 {
+				return apperr.New(apperr.KindUsage, "--offset must not be negative")
+			}
 			if limit > 100 {
 				env.warn("Warning: Limit capped at 100 to prevent excessive API calls\n")
 				limit = 100
+			}
+			if all {
+				limit = 0
 			}
 			ops, err := env.operations(locator)
 			if err != nil {
 				return err
 			}
-			builds, err := ops.Builds(cmd.Context(), locator, limit)
+			builds, more, err := ops.BuildsPage(cmd.Context(), locator, offset, limit)
 			if err != nil {
 				return err
+			}
+			if more {
+				env.warn("More results: older builds exist. Next page: --offset %d (or use --all)\n", offset+len(builds))
 			}
 			env.printBuilds(builds, mode, verbose, urls)
 			return nil
@@ -239,6 +248,9 @@ func newBuildsCmd(env *Env) *cobra.Command {
 	}
 	addFormatFlags(cmd, &f, true)
 	cmd.Flags().IntVar(&limit, "limit", 5, "Number of builds to show (max 100)")
+	cmd.Flags().IntVar(&offset, "offset", 0, "Skip this many of the newest builds")
+	cmd.Flags().BoolVar(&all, "all", false, "Fetch every build, ignoring --limit")
+	cmd.MarkFlagsMutuallyExclusive("all", "limit")
 	cmd.Flags().BoolVar(&urls, "urls", false, "Output only URLs, one per line")
 	cmd.MarkFlagsMutuallyExclusive("urls", "json", "xml", "format")
 	return cmd

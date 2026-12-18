@@ -32,32 +32,57 @@ func ClassicJobPath(jobPath string) string {
 
 // Jobs lists jobs/folders at the root (folderLocator == "") or inside a folder.
 func (o *Operations) Jobs(ctx context.Context, folderLocator string) ([]JobEntry, error) {
+	jobs, _, err := o.JobsPage(ctx, folderLocator, 0, 0)
+	return jobs, err
+}
+
+// JobsPage lists jobs and folders starting at offset. A limit of 0 returns
+// everything from offset on. more is true when further entries exist. Jenkins
+// applies the range server side, so large controllers are not read in full.
+func (o *Operations) JobsPage(ctx context.Context, folderLocator string, offset, limit int) (jobs []JobEntry, more bool, err error) {
+	if offset < 0 || limit < 0 {
+		return nil, false, validationError("offset and limit must not be negative")
+	}
 	prefix := ""
 	if strings.TrimSpace(folderLocator) != "" {
 		job, err := ParseJobLocator(folderLocator)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		prefix = ClassicJobPath(job.Path)
 	}
-	const tree = "jobs[name,fullName,url,color,_class,description]"
+	tree := "jobs[name,fullName,url,color,_class,description]"
+	if limit > 0 {
+		// Ask for one extra entry to learn whether another page exists.
+		tree += fmt.Sprintf("{%d,%d}", offset, offset+limit+1)
+	}
 	data, err := o.Client.GetJSON(ctx, prefix+"/api/json?tree="+url.QueryEscape(tree))
 	if err != nil {
 		if isStatus(err, 404) {
-			return nil, apperr.New(apperr.KindNotFound, "Folder not found: %s", folderLocator)
+			return nil, false, apperr.New(apperr.KindNotFound, "Folder not found: %s", folderLocator)
 		}
-		return nil, err
+		return nil, false, err
 	}
 	var payload struct {
 		Jobs []JobEntry `json:"jobs"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return nil, validationError("invalid jobs response: %v", err)
+		return nil, false, validationError("invalid jobs response: %v", err)
 	}
-	if payload.Jobs == nil {
-		return []JobEntry{}, nil
+	jobs = payload.Jobs
+	if limit == 0 {
+		if offset >= len(jobs) {
+			return []JobEntry{}, false, nil
+		}
+		return jobs[offset:], false, nil
 	}
-	return payload.Jobs, nil
+	if more = len(jobs) > limit; more {
+		jobs = jobs[:limit]
+	}
+	if jobs == nil {
+		jobs = []JobEntry{}
+	}
+	return jobs, more, nil
 }
 
 // JobDetail returns classic metadata and parameter definitions for a job.
