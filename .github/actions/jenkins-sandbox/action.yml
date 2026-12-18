@@ -1,0 +1,41 @@
+name: Jenkins sandbox integration
+description: Run the sandboxed live Jenkins suite against a throwaway local container, with the built image cached.
+
+inputs:
+  image:
+    description: Base Jenkins image to build the sandbox from.
+    default: jenkins/jenkins:lts-jdk21
+
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        slug="$(printf '%s' "$IMAGE" | tr '/:' '--' | tr -cd 'A-Za-z0-9._-')"
+        echo "slug=$slug" >> "$GITHUB_OUTPUT"
+        echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+    # The base tag moves, so the key carries the ISO week. A weekly rebuild
+    # picks up new LTS point releases.
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/jenkins-image.tar
+        key: jk-jenkins-${{ steps.key.outputs.slug }}-${{ steps.key.outputs.week }}-${{ hashFiles('scripts/local-jenkins/**', 'scripts/local-jenkins.sh') }}
+    - if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: docker load -i "$RUNNER_TEMP/jenkins-image.tar"
+    - name: Run the live suite
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        echo "Sandbox image: $IMAGE (cache hit: ${{ steps.cache.outputs.cache-hit }})" >> "$GITHUB_STEP_SUMMARY"
+        make integration-jenkins JENKINS_PORTLESS=0 JENKINS_BASE_IMAGE="$IMAGE"
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        SLUG: ${{ steps.key.outputs.slug }}
+      run: docker save "jk-local-jenkins:${SLUG}" -o "$RUNNER_TEMP/jenkins-image.tar"
