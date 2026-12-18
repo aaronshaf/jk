@@ -23,6 +23,15 @@ const (
 	clearScreen      = "\x1b[2J\x1b[H"
 )
 
+var (
+	stdoutIsScreen  func(io.Writer) bool
+	stdinIsTTY      = isTerminal
+	makeRawFn       = term.MakeRaw
+	restoreTermFn   = func(fd int, st *term.State) error { return term.Restore(fd, st) }
+	copyToClipboard = platform.CopyToClipboard
+	runWatcher      = func(w *watch.Watcher, ctx context.Context, ui watch.UI) error { return w.Run(ctx, ui) }
+)
+
 func newWatchCmd(env *Env) *cobra.Command {
 	var interval, limit int
 	var noNotify, quiet bool
@@ -92,6 +101,9 @@ func isTerminal(v any) (*os.File, bool) {
 func (e *Env) runWatch(ctx context.Context, w *watch.Watcher, locators []string, quiet bool) error {
 	st := e.outStyle()
 	screen := output.IsTerminal(e.Stdout)
+	if stdoutIsScreen != nil {
+		screen = stdoutIsScreen(e.Stdout)
+	}
 	screen = screen && !quiet
 
 	if !quiet {
@@ -109,17 +121,17 @@ func (e *Env) runWatch(ctx context.Context, w *watch.Watcher, locators []string,
 	}
 
 	ui := watch.UI{Out: e.Stdout, Style: st, Screen: screen, Quiet: quiet, Copy: e.copyFailure(w)}
-	if in, ok := isTerminal(e.Stdin); ok {
-		old, err := term.MakeRaw(int(in.Fd()))
+	if in, ok := stdinIsTTY(e.Stdin); ok {
+		old, err := makeRawFn(int(in.Fd()))
 		if err == nil {
-			defer func() { _ = term.Restore(int(in.Fd()), old) }()
+			defer func() { _ = restoreTermFn(int(in.Fd()), old) }()
 			if screen {
 				ui.Out = crlfWriter{e.Stdout}
 			}
 			ui.Keys = readKeys(in)
 		}
 	}
-	err = w.Run(ctx, ui)
+	err = runWatcher(w, ctx, ui)
 	if err != nil && ctx.Err() != nil {
 		return context.Canceled
 	}
@@ -138,7 +150,7 @@ func (e *Env) copyFailure(w *watch.Watcher) func(context.Context, watch.Failure)
 			reports[i].ConsoleOutput = filterConsole(reports[i].ConsoleOutput, smart, nil)
 		}
 		xml := output.FailuresXML(reports, output.FailuresXMLOptions{Smart: true})
-		if platform.CopyToClipboard(ctx, xml) {
+		if copyToClipboard(ctx, xml) {
 			return s.Green(fmt.Sprintf("%s Copied failures for #%s to clipboard", output.IconSuccess, f.Build.ID))
 		}
 		return s.Yellow(output.IconWarning + " Could not copy to clipboard (xclip/pbcopy not available)")

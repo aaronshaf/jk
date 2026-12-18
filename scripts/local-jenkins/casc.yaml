@@ -1,0 +1,29 @@
+jenkins:
+  systemMessage: "jk-local-integration-only"
+  numExecutors: 4
+  quietPeriod: 0
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          name: "Local Admin"
+          password: "admin-local-test-pass"
+        - id: "readonly"
+          name: "Local Readonly"
+          password: "readonly-local-test-pass"
+  authorizationStrategy:
+    projectMatrix:
+      entries:
+        - user:
+            name: "admin"
+            permissions:
+              - "Overall/Administer"
+        - user:
+            name: "readonly"
+            permissions:
+              - "Overall/Read"
+              - "Job/Read"
+unclassified:
+  location:
+    adminAddress: "jk-local@localhost"

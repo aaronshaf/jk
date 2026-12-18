@@ -99,3 +99,14 @@ func checkSafePath(t *testing.T, p string) {
 		}
 	}
 }
+
+func TestDefaultTransportIsShared(t *testing.T) {
+	if defaultTransport() != defaultTransport() {
+		t.Fatal("defaultTransport should return one shared transport")
+	}
+	a := NewClientWith("http://127.0.0.1:1", "x", nil)
+	b := NewClientWith("http://127.0.0.1:1", "x", nil)
+	if a.http.Transport != b.http.Transport {
+		t.Fatal("clients should share the pooled transport")
+	}
+}

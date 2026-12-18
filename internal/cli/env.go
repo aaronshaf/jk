@@ -19,12 +19,16 @@ import (
 	"github.com/aaronshaf/jk/internal/output"
 )
 
+// stdinReaderIsTTY reports whether stdin should be treated as a terminal (no piped reads).
+var stdinReaderIsTTY = func(f *os.File) bool { return term.IsTerminal(int(f.Fd())) }
+
 // Env carries process-level dependencies so commands can be tested.
 type Env struct {
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Version string
+	Profile string
 }
 
 func (e *Env) outStyle() output.Styler { return output.NewStyler(e.Stdout) }
@@ -41,7 +45,7 @@ func (e *Env) stdinText(ctx context.Context) (string, error) {
 	if e.Stdin == nil {
 		return "", nil
 	}
-	if f, ok := e.Stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+	if f, ok := e.Stdin.(*os.File); ok && stdinReaderIsTTY(f) {
 		return "", nil
 	}
 	type result struct {
@@ -83,7 +87,7 @@ func (e *Env) locator(ctx context.Context, args []string, what, command string) 
 // than the configured Jenkins draw a warning, because jk always queries the
 // configured server.
 func (e *Env) operations(locators ...string) (*jenkins.Operations, error) {
-	cfg, err := config.Read(e.Stderr)
+	cfg, err := config.ReadProfile(e.Stderr, e.Profile)
 	if err != nil {
 		return nil, err
 	}

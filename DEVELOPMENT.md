@@ -22,11 +22,23 @@ testdata/           locator corpus recorded from the v0.x TypeScript parser
 ## Common tasks
 
 ```bash
+make verify               # build, go vet, and go test -race ./...
+make integration-jenkins  # run integration tests against an isolated Docker Jenkins
 go build -o jk ./cmd/jk
 go test -race ./...
 go vet ./...
 golangci-lint run
 ```
+
+### Local Docker Jenkins safety guards
+
+`make integration-jenkins` enforces 6 safety layers so it never touches real Jenkins or user config:
+1. **Isolated ephemeral container** — starts a fresh local Docker Jenkins container with no host state.
+2. **Environment scrubbing** — unsets `JENKINS_URL`, `JENKINS_USERNAME`, `JENKINS_API_TOKEN`, and `JK_PROFILE`.
+3. **Isolated config path** — passes a temporary `--config` file instead of `~/.config/jk/config.json`.
+4. **Synthetic fixtures only** — seeds only synthetic jobs/builds; no real Jenkins data.
+5. **Localhost-only binding** — binds only to a local ephemeral port.
+6. **Automatic teardown** — stops and removes the container and temp files on exit.
 
 Version at build time: `go build -ldflags "-X github.com/aaronshaf/jk/internal/cli.Version=v1.0.0" ./cmd/jk`.
 `go install ...@vX.Y.Z` picks the version up from build info automatically.

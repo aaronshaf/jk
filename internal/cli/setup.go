@@ -16,6 +16,12 @@ import (
 	"github.com/aaronshaf/jk/internal/config"
 )
 
+var (
+	readPassword = func(fd int) ([]byte, error) { return term.ReadPassword(fd) }
+	termGetState = term.GetState
+	termRestore  = term.Restore
+)
+
 type prompter struct {
 	ctx context.Context
 	env *Env
@@ -64,15 +70,15 @@ func setupEOF(err error) error {
 
 // askSecret reads without echo on a terminal and a plain line otherwise.
 func (p *prompter) askSecret(question string) (string, error) {
-	f, ok := isTerminal(p.env.Stdin)
+	f, ok := stdinIsTTY(p.env.Stdin)
 	if !ok {
 		return p.ask(question)
 	}
 	fmt.Fprint(p.env.Stdout, question)
-	saved, _ := term.GetState(int(f.Fd()))
-	b, err := readBlocking(p.ctx, func() ([]byte, error) { return term.ReadPassword(int(f.Fd())) })
+	saved, _ := termGetState(int(f.Fd()))
+	b, err := readBlocking(p.ctx, func() ([]byte, error) { return readPassword(int(f.Fd())) })
 	if saved != nil {
-		_ = term.Restore(int(f.Fd()), saved)
+		_ = termRestore(int(f.Fd()), saved)
 	}
 	fmt.Fprintln(p.env.Stdout)
 	if errors.Is(err, context.Canceled) {

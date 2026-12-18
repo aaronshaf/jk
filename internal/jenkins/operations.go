@@ -105,15 +105,17 @@ func (o *Operations) Retrigger(ctx context.Context, locator, stage string) error
 	if err != nil {
 		return err
 	}
-	path := ReplayPath(info)
+	var errPost error
 	if stage != "" {
-		path = ClassicRestartStagePath(info, stage)
+		errPost = o.Client.Post(ctx, ClassicRestartStagePath(info, stage))
+	} else {
+		errPost = o.Client.PostJSON(ctx, ReplayPath(info), []byte("{}"))
 	}
-	if err := o.Client.Post(ctx, path); err != nil {
-		if isStatus(err, 404) {
+	if errPost != nil {
+		if isStatus(errPost, 404) {
 			return buildNotFound(info)
 		}
-		return err
+		return errPost
 	}
 	return nil
 }

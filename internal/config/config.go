@@ -24,10 +24,18 @@ type Auth struct {
 	APIToken string `json:"apiToken,omitempty"`
 }
 
-// Config is the on-disk configuration (~/.config/jk/config.json).
-type Config struct {
+// ProfileConfig is a named Jenkins server configuration stored in config.json.
+type ProfileConfig struct {
 	JenkinsURLValue string `json:"jenkinsUrl,omitempty"`
 	Auth            Auth   `json:"auth"`
+}
+
+// Config is the on-disk configuration (~/.config/jk/config.json).
+type Config struct {
+	JenkinsURLValue string                   `json:"jenkinsUrl,omitempty"`
+	Auth            Auth                     `json:"auth,omitempty"`
+	DefaultProfile  string                   `json:"defaultProfile,omitempty"`
+	Profiles        map[string]ProfileConfig `json:"profiles,omitempty"`
 }
 
 // ValidateBaseURL checks a Jenkins base URL: http or https, a host, and no
@@ -140,6 +148,20 @@ func Read(warn io.Writer) (*Config, error) {
 	return &c, nil
 }
 
+type configTempFile interface {
+	Name() string
+	Write([]byte) (int, error)
+	Chmod(os.FileMode) error
+	Close() error
+}
+
+var (
+	jsonMarshalIndent = json.MarshalIndent
+	createTempFile    = func(dir, pattern string) (configTempFile, error) {
+		return os.CreateTemp(dir, pattern)
+	}
+)
+
 // Write saves the config with mode 0600.
 func Write(c *Config) error {
 	if err := c.Validate(); err != nil {
@@ -148,14 +170,14 @@ func Write(c *Config) error {
 	if err := os.MkdirAll(Dir(os.Stderr), 0o700); err != nil {
 		return apperr.Wrap(apperr.KindConfig, err, "Failed to create config directory: %v", err)
 	}
-	data, err := json.MarshalIndent(c, "", "  ")
+	data, err := jsonMarshalIndent(c, "", "  ")
 	if err != nil {
 		return apperr.Wrap(apperr.KindConfig, err, "Failed to encode config: %v", err)
 	}
 	p := Path(nil)
 	// Write a private temp file and rename it so a crash never leaves a
 	// truncated config or a briefly world-readable token.
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".config-*.json")
+	tmp, err := createTempFile(filepath.Dir(p), ".config-*.json")
 	if err != nil {
 		return apperr.Wrap(apperr.KindConfig, err, "Failed to write config file: %v", err)
 	}

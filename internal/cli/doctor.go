@@ -26,6 +26,8 @@ const (
 	statusFail = "fail"
 )
 
+var doctorNewClient = jenkins.NewClient
+
 // check is one line of the doctor report.
 type check struct {
 	Name   string `json:"name"`
@@ -135,7 +137,7 @@ func (e *Env) runDoctor(ctx context.Context, locator string, verbose bool) *doct
 		rep.add(check{Name: "Proxy", Status: statusOK, Detail: "using " + strings.Join(names, ", ")})
 	}
 
-	client, err := jenkins.NewClient(cfg, "jk/"+e.Version)
+	client, err := doctorNewClient(cfg, "jk/"+e.Version)
 	if err != nil {
 		rep.add(check{Name: "Client", Status: statusFail, kind: apperr.KindConfig, Detail: err.Error()})
 		return rep

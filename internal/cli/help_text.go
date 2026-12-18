@@ -11,20 +11,45 @@ var helpTexts = map[string]string{
 
 «b:Commands:»
   «c:setup»                    Interactive setup wizard for configuration
-  «c:build» <build>            Show build information and status
+  «c:build» <build>            Show build information and status (--info, --description, --keep-log)
   «c:builds» <job>             List recent builds for a job
   «c:failures» <build>         Show failed nodes in a build
-  «c:console» <build> <node-id>
-                              Get console output for a specific node
+  «c:console» <build> [node]   Get console output for a node or full build (--classic, --follow)
   «c:watch» <pipeline>...      Monitor pipelines for new failures
   «c:stop» <build>            Stop a running build
   «c:retrigger» <build>       Replay a build (or restart from a stage)
+  «c:jobs» [folder]            List jobs and folders
+  «c:job» <job>               Inspect job metadata, config.xml, create/copy/rename/delete, or scan
+  «c:folder» <name>           Create a CloudBees Folder
+  «c:runs» <job>              List pipeline runs via /wfapi/runs (no Blue Ocean required)
+  «c:changes» <build>         List SCM changesets for a build
+  «c:trigger» <job>           Trigger a build (-p KEY=VAL, --wait, --wait-complete)
+  «c:queue» [cancel <id>]      Inspect or cancel items in the build queue
+  «c:tests» <build>           Show JUnit/xUnit test results (--failed)
+  «c:artifacts» <build>       List or download archived build artifacts (--download, --zip)
+  «c:stages» <build>          Show pipeline stages, detail, or logs via wfapi
+  «c:input» <build>           List, approve (--proceed), or abort (--abort) pipeline inputs
+  «c:agents»                   List/inspect controller & agent nodes, logs, config, or toggle offline
+  «c:label» <name>            Inspect an agent label's executors and nodes
+  «c:views» [name]            List, inspect, or manage Jenkins views
+  «c:users» [id]              Inspect current user (--me), a user, or list users
+  «c:plugins»                  List installed Jenkins plugins (--updates, --install)
+  «c:credentials»              List system credential metadata or domains (never secrets)
+  «c:fingerprint» <md5>       Inspect an artifact fingerprint
+  «c:script» [groovy]         Run an admin Groovy script on the controller (/scriptText)
+  «c:system»                   Inspect load (--load) or manage quiet-down / restart / reload
+  «c:server»                   Show Jenkins controller version and status
+  «c:api» <method> <path>      Send a raw authenticated Jenkins REST API request
+  «c:profiles» [list|use|delete]
+                              Manage named Jenkins server profiles
+  «c:mcp»                      Run the built-in MCP JSON-RPC 2.0 server (with SEP-3415 events)
   «c:schema»                   Output JSON Schema for each command's --json output
   «c:doctor»                   Check configuration, connectivity and credentials
   «c:completion»               Generate a shell completion script
   «c:help» [command]           Show help for a command
 
 «b:Global Options:»
+  --profile <name>   Named profile from ~/.config/jk/config.json (or JK_PROFILE)
   --verbose, -v      Show detailed error information
   --help, -h         Show help
   --version          Show version

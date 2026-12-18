@@ -1,0 +1,10 @@
+{
+  "name": "jk",
+  "description": "Fast Go CLI and stdio MCP server (with SEP-3415 events) for Jenkins CI/CD.",
+  "mcpServers": {
+    "jk": {
+      "command": "jk",
+      "args": ["mcp"]
+    }
+  }
+}

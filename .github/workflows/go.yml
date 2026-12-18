@@ -6,6 +6,7 @@ on:
     paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
   pull_request:
     paths-ignore: ["**/*.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,26 +17,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # One Linux job per PR: vet, tests with the race detector and cross-compiles share
-  # one checkout, one Go setup and one build cache.
-  test:
+  # Fast path classifier so pre-merge PR CI only runs heavy jobs when relevant files changed.
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.detect.outputs.go }}
+      integration: ${{ steps.detect.outputs.integration }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - run: go mod tidy -diff
-      - run: go vet ./...
-      - run: go test -race -count=1 ./...
-      - name: Cross-compile
+          fetch-depth: 0
+      - id: detect
         run: |
-          for target in darwin/arm64 linux/arm64 windows/amd64; do
-            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/jk
-          done
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "integration=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only origin/${{ github.base_ref }}...HEAD)"
+          echo "Changed files:"
+          echo "$changed"
+          if echo "$changed" | grep -qE '(^go\.(mod|sum)$|\.go$|^Makefile$|^\.golangci\.yml$)'; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+          if echo "$changed" | grep -qE '(^scripts/local-jenkins|^internal/jenkins/|^internal/mcp/|^internal/cli/integration_|^internal/cli/api_|^internal/cli/mcp\.go$)'; then
+            echo "integration=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "integration=false" >> "$GITHUB_OUTPUT"
+          fi
 
+  # Pre-merge & post-merge fast lint + static checks.
   lint:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -44,19 +61,99 @@ jobs:
         with:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go vet -tags=integration ./...
+      - run: go test -tags=integration -c -o /dev/null ./internal/cli
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
+          # Same version as GOLANGCI_LINT_VERSION in the Makefile.
 
-  # macOS minutes cost 10x Linux. Only run them after merge, for the clipboard,
-  # notification and terminal code that differs by OS.
-  test-macos:
-    if: github.event_name == 'push'
-    runs-on: macos-latest
-    timeout-minutes: 10
+  # Fast unit tests with race detector, fuzz smoke, and cross-compile.
+  test:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go test -race -count=1 ./...
+      - name: Unit tests (-race)
+        run: make test-race
+      - name: Enforce statement coverage gate
+        run: make cover
+      - name: Fuzz smoke test
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            make fuzz FUZZ_TIME=1s
+          else
+            make fuzz FUZZ_TIME=5s
+          fi
+      - name: Cross-compile binaries and Windows tests
+        run: |
+          for target in darwin/arm64 linux/arm64 windows/amd64; do
+            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/jk
+          done
+          for pkg in $(go list ./... | grep -v -E '/internal/fakejenkins$'); do
+            GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o /dev/null "$pkg"
+          done
+
+  # Selective pre-merge live Jenkins integration (only when API/MCP/harness files change).
+  integration-jenkins-pr:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.integration == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run sandboxed live Jenkins integration suite (LTS JDK21)
+        run: make integration-jenkins JENKINS_PORTLESS=0 JENKINS_BASE_IMAGE=jenkins/jenkins:lts-jdk21
+
+  # Post-merge macOS verification (clipboard, notifications, terminal code).
+  test-macos:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make test-race
+
+  # Robust post-merge multi-version local Docker Jenkins integration matrix.
+  integration-jenkins-matrix:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        jenkins-image:
+          - jenkins/jenkins:lts-jdk21
+          - jenkins/jenkins:lts-jdk17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Run sandboxed live Jenkins integration suite (${{ matrix.jenkins-image }})
+        run: make integration-jenkins JENKINS_PORTLESS=0 JENKINS_BASE_IMAGE=${{ matrix.jenkins-image }}
+
+  # One stable check for branch protection: skipped jobs count as passing,
+  # failed or cancelled ones do not.
+  ci-ok:
+    if: always()
+    needs: [changes, lint, test, integration-jenkins-pr, test-macos, integration-jenkins-matrix]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          if echo '${{ join(needs.*.result, ' ') }}' | grep -qE 'failure|cancelled'; then exit 1; fi

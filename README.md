@@ -268,6 +268,13 @@ Combine with filtering for optimal LLM analysis:
 jk failures --tail 200 --xml pipelines/MyProject/main/456
 ```
 
+## Expanded Commands, Profiles, MCP & Local Testing
+
+- **Expanded Jenkins API commands**: `stage-log`, `agent`/`agents`, `label`, `view`/`views`, `user`/`users`, `credentials`, `system` (`--load`, `--quiet-down`, `--cancel-quiet-down`, `--safe-restart`, `--restart`), `plugin`, `build` (`--delete`, `--keep`, `--unkeep`, `--description`), `job` (`--enable`, `--disable`, `--delete`, `--rename`, `--config`, `--create`), and raw `api` requests.
+- **Named profiles**: Manage multiple Jenkins instances with `jk profiles` and select one per command via `--profile <name>` or `JK_PROFILE`.
+- **Stdio MCP server & SEP-3415 events**: Run `jk mcp` (or `jk mcp --read-only`) to expose Jenkins tools, `jenkins://` resources, diagnostic prompts, and SEP-3415 event polling/streaming (`events/list`, `events/poll`, `events/stream`).
+- **Local Docker Jenkins testing**: Run `make integration-jenkins` to exercise `jk` against an isolated, ephemeral local Docker Jenkins instance without touching any real Jenkins server or `~/.config/jk/config.json`.
+
 ## Documentation
 
 - [**Development Guide**](DEVELOPMENT.md) - Setup, architecture, and contributing

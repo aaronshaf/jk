@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Expanded Jenkins API coverage**: Added commands for `stage-log`, `agent`/`agents`, `label`, `view`/`views`, `user`/`users`, `credentials`, `system` (`--load`, quiet-down, restart), `plugin`, `build` actions, `job` actions, and raw `api` requests.
+- **Named profiles**: Added `jk profiles` management and `--profile` / `JK_PROFILE` selection.
+- **Stdio MCP server & SEP-3415 events**: Added `jk mcp` (with `--read-only` mode) exposing Jenkins tools, `jenkins://` resources, prompts, and SEP-3415 `events/list`, `events/poll`, and `events/stream` notifications.
+- **Local Docker Jenkins harness**: Added `make integration-jenkins` and `make verify` with 6-layer isolation guards.
+- **Bug fix**: Fixed `jk retrigger` HTTP 415 Unsupported Media Type error.
+
 ## 1.1.0 - 2026-12-01
 
 - `jk doctor [build]` checks config, credentials, connectivity, TLS, the API token and the Blue
