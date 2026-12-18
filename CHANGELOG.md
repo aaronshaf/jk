@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Paging**: List commands accept `--limit` and `--offset` (`jobs`, `queue`, `agents`, `views`,
+  `plugins`, `users`, `credentials`, `runs`, `changes`, `input`, `artifacts`, `tests`). `builds` gains
+  `--offset` and `--all`. `jobs` and `builds` page on the server. A "More results" hint goes to stderr;
+  JSON and XML output are unchanged. MCP list tools take `limit` and `offset` and return
+  `_meta.hasMore` and `_meta.nextOffset`. `builds` now asks Jenkins for one extra build to detect more.
+
 - **Expanded Jenkins API coverage**: Added commands for `stage-log`, `agent`/`agents`, `label`, `view`/`views`, `user`/`users`, `credentials`, `system` (`--load`, quiet-down, restart), `plugin`, `build` actions, `job` actions, and raw `api` requests.
 - **Named profiles**: Added `jk profiles` management and `--profile` / `JK_PROFILE` selection.
 - **Stdio MCP server & SEP-3415 events**: Added `jk mcp` (with `--read-only` mode) exposing Jenkins tools, `jenkins://` resources, prompts, and SEP-3415 `events/list`, `events/poll`, and `events/stream` notifications.

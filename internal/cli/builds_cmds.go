@@ -13,6 +13,7 @@ import (
 
 func newTestsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var failedOnly bool
 	cmd := &cobra.Command{
 		Use:   "tests <build>",
@@ -60,6 +61,7 @@ func newTestsCmd(env *Env) *cobra.Command {
 				}
 				report = filtered
 			}
+			report.Suites = paginateSuites(env, report.Suites, pg)
 			switch mode {
 			case "json":
 				env.println(output.JSON(report))
@@ -84,12 +86,14 @@ func newTestsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "test cases")
 	cmd.Flags().BoolVar(&failedOnly, "failed", false, "Only include failed test cases")
 	return cmd
 }
 
 func newArtifactsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var downloadPath string
 	var outFile string
 	var asZip bool
@@ -128,6 +132,7 @@ func newArtifactsCmd(env *Env) *cobra.Command {
 			if artifacts == nil {
 				artifacts = []jenkins.Artifact{}
 			}
+			artifacts = paginate(env, artifacts, pg)
 			switch mode {
 			case "json":
 				env.println(output.JSON(artifacts))
@@ -146,6 +151,7 @@ func newArtifactsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "artifacts")
 	cmd.Flags().StringVar(&downloadPath, "download", "", "Download a specific artifact relativePath to stdout or --out")
 	cmd.Flags().BoolVar(&asZip, "zip", false, "Download all artifacts as archive.zip to stdout or --out")
 	cmd.Flags().StringVarP(&outFile, "out", "o", "", "Write downloaded artifact/zip to file")
@@ -213,6 +219,7 @@ func newStagesCmd(env *Env) *cobra.Command {
 
 func newInputCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var proceedID, abortID string
 	var params []string
 	cmd := &cobra.Command{
@@ -256,6 +263,7 @@ func newInputCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			inputs = paginate(env, inputs, pg)
 			return printStructured(env, mode, "inputs", "input", inputs, func() {
 				if len(inputs) == 0 {
 					env.println(env.outStyle().Yellow("No pending input steps."))
@@ -268,6 +276,7 @@ func newInputCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "inputs")
 	cmd.Flags().StringVar(&proceedID, "proceed", "", "Approve and proceed with the given input ID")
 	cmd.Flags().StringArrayVarP(&params, "param", "p", nil, "Input parameter KEY=VALUE (with --proceed)")
 	cmd.Flags().StringVar(&abortID, "abort", "", "Abort the given input ID")
@@ -277,6 +286,7 @@ func newInputCmd(env *Env) *cobra.Command {
 
 func newRunsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	cmd := &cobra.Command{
 		Use:   "runs <job>",
 		Short: "List pipeline runs via /wfapi/runs (works without Blue Ocean)",
@@ -298,6 +308,7 @@ func newRunsCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			runs = paginate(env, runs, pg)
 			return printStructured(env, mode, "runs", "run", runs, func() {
 				if len(runs) == 0 {
 					env.println(env.outStyle().Yellow("No pipeline runs found."))
@@ -310,11 +321,13 @@ func newRunsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "runs")
 	return cmd
 }
 
 func newChangesCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	cmd := &cobra.Command{
 		Use:   "changes <build>",
 		Short: "List SCM changesets for a build",
@@ -336,6 +349,7 @@ func newChangesCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			changes = paginate(env, changes, pg)
 			return printStructured(env, mode, "changes", "change", changes, func() {
 				if len(changes) == 0 {
 					env.println(env.outStyle().Yellow("No SCM changes in this build."))
@@ -348,5 +362,6 @@ func newChangesCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "changes")
 	return cmd
 }

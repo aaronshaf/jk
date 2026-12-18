@@ -13,6 +13,7 @@ import (
 
 func newPluginsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var updatesOnly bool
 	var installSpec string
 	cmd := &cobra.Command{
@@ -48,6 +49,7 @@ func newPluginsCmd(env *Env) *cobra.Command {
 				}
 				plugins = filtered
 			}
+			plugins = paginate(env, plugins, pg)
 			return printStructured(env, mode, "plugins", "plugin", plugins, func() {
 				for _, p := range plugins {
 					upd := ""
@@ -60,6 +62,7 @@ func newPluginsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "plugins")
 	cmd.Flags().BoolVar(&updatesOnly, "updates", false, "Only show plugins with available updates")
 	cmd.Flags().StringVar(&installSpec, "install", "", "Install plugin (shortName or shortName@version)")
 	return cmd
@@ -102,6 +105,7 @@ func newServerCmd(env *Env) *cobra.Command {
 
 func newUsersCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var me bool
 	cmd := &cobra.Command{
 		Use:   "users [user-id]",
@@ -138,6 +142,7 @@ func newUsersCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			users = paginate(env, users, pg)
 			return printStructured(env, mode, "users", "user", users, func() {
 				for _, u := range users {
 					fmt.Fprintf(env.Stdout, "  %-20s %s\n", output.CleanLine(u.ID), output.CleanLine(u.FullName))
@@ -146,12 +151,14 @@ func newUsersCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "users")
 	cmd.Flags().BoolVar(&me, "me", false, "Show the authenticated user (/me/api/json)")
 	return cmd
 }
 
 func newCredentialsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var domains bool
 	cmd := &cobra.Command{
 		Use:   "credentials",
@@ -171,6 +178,7 @@ func newCredentialsCmd(env *Env) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				doms = paginate(env, doms, pg)
 				return printStructured(env, mode, "domains", "domain", doms, func() {
 					for _, d := range doms {
 						fmt.Fprintf(env.Stdout, "  %-16s %s\n", output.CleanLine(d.URLName), output.CleanLine(d.DisplayName))
@@ -181,6 +189,7 @@ func newCredentialsCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			creds = paginate(env, creds, pg)
 			return printStructured(env, mode, "credentials", "credential", creds, func() {
 				if len(creds) == 0 {
 					env.println(env.outStyle().Yellow("No system credentials found."))
@@ -193,6 +202,7 @@ func newCredentialsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "credentials")
 	cmd.Flags().BoolVar(&domains, "domains", false, "List credential domains under the system store")
 	return cmd
 }

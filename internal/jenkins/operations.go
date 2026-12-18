@@ -70,18 +70,50 @@ func (o *Operations) StreamNodeConsole(ctx context.Context, info PipelineInfo, n
 
 // Builds lists recent builds of a job.
 func (o *Operations) Builds(ctx context.Context, locator string, limit int) ([]BuildSummary, error) {
+	builds, _, err := o.BuildsPage(ctx, locator, 0, limit)
+	return builds, err
+}
+
+// MaxBuildsPerRequest is the largest page asked of Blue Ocean in one call.
+const MaxBuildsPerRequest = 100
+
+// BuildsPage lists builds starting at offset (newest first). A limit of 0
+// means every remaining build, fetched in pages of MaxBuildsPerRequest. more
+// is true when older builds exist beyond the returned window.
+func (o *Operations) BuildsPage(ctx context.Context, locator string, offset, limit int) (builds []BuildSummary, more bool, err error) {
+	if offset < 0 || limit < 0 {
+		return nil, false, validationError("offset and limit must not be negative")
+	}
 	job, err := ParseJobLocator(locator)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	data, err := o.Client.GetJSON(ctx, RunsAPIPath(job, limit))
-	if err != nil {
-		if isStatus(err, 404) {
-			return nil, apperr.New(apperr.KindNotFound, "Job not found: %s", job.Path)
+	builds = []BuildSummary{}
+	for {
+		want := MaxBuildsPerRequest
+		if limit > 0 {
+			// One extra build tells us whether an older page exists.
+			want = min(limit-len(builds)+1, MaxBuildsPerRequest)
 		}
-		return nil, err
+		data, err := o.Client.GetJSON(ctx, RunsPageAPIPath(job, offset+len(builds), want))
+		if err != nil {
+			if isStatus(err, 404) {
+				return nil, false, apperr.New(apperr.KindNotFound, "Job not found: %s", job.Path)
+			}
+			return nil, false, err
+		}
+		page, err := DecodeRuns(data)
+		if err != nil {
+			return nil, false, err
+		}
+		builds = append(builds, page...)
+		if limit > 0 && len(builds) > limit {
+			return builds[:limit], true, nil
+		}
+		if len(page) < want || len(page) == 0 {
+			return builds, false, nil
+		}
 	}
-	return DecodeRuns(data)
 }
 
 // Stop aborts a running build.

@@ -12,6 +12,7 @@ import (
 
 func newJobsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	cmd := &cobra.Command{
 		Use:   "jobs [folder]",
 		Short: "List jobs and folders",
@@ -29,9 +30,12 @@ func newJobsCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			jobs, err := ops.Jobs(cmd.Context(), folder)
+			jobs, more, err := ops.JobsPage(cmd.Context(), folder, pg.offset, pg.limit)
 			if err != nil {
 				return err
+			}
+			if more {
+				env.warn("More results: showing %d-%d. Next page: --offset %d\n", pg.offset+1, pg.offset+len(jobs), pg.offset+len(jobs))
 			}
 			switch mode {
 			case "json":
@@ -59,6 +63,7 @@ func newJobsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "jobs")
 	return cmd
 }
 

@@ -111,8 +111,8 @@ func TestBuilds(t *testing.T) {
 	r := jk(t, "", "builds", base()+"/job/Proj/job/main/", "--limit", "7")
 	r.wantCode(t, 0)
 	r.wantOut(t, "No builds found.")
-	if gotLimit != "7" {
-		t.Errorf("limit = %q, want 7", gotLimit)
+	if gotLimit != "8" {
+		t.Errorf("limit = %q, want 8 (limit plus one probe)", gotLimit)
 	}
 
 	r = jk(t, "", "builds", "pipelines/Proj/main", "--limit", "500")

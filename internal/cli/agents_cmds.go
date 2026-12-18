@@ -9,6 +9,7 @@ import (
 
 func newAgentsCmd(env *Env) *cobra.Command {
 	var f formatFlags
+	var pg pageFlags
 	var toggleName, message, detailName, configName, setConfigName, logName, launchName, deleteName, xmlInline, xmlFile string
 	cmd := &cobra.Command{
 		Use:   "agents",
@@ -76,6 +77,7 @@ func newAgentsCmd(env *Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			agents = paginate(env, agents, pg)
 			return printStructured(env, mode, "agents", "agent", agents, func() {
 				for _, a := range agents {
 					state := "online"
@@ -88,6 +90,7 @@ func newAgentsCmd(env *Env) *cobra.Command {
 		},
 	}
 	addFormatFlags(cmd, &f, true)
+	addPageFlags(cmd, &pg, "agents")
 	cmd.Flags().StringVar(&detailName, "detail", "", "Inspect a single agent node")
 	cmd.Flags().StringVar(&configName, "config", "", "Fetch config.xml for an agent node")
 	cmd.Flags().StringVar(&setConfigName, "set-config", "", "Update config.xml for an agent node (with --xml-data/--xml-file)")

@@ -298,7 +298,15 @@ func ClassicStopPath(info PipelineInfo) string {
 
 // RunsAPIPath lists runs for a job.
 func RunsAPIPath(job JobInfo, limit int) string {
-	return fmt.Sprintf("%s%s/runs/?limit=%d", blueRest, encodePath(job.Path), limit)
+	return RunsPageAPIPath(job, 0, limit)
+}
+
+// RunsPageAPIPath lists runs of a job starting at start (newest first).
+func RunsPageAPIPath(job JobInfo, start, limit int) string {
+	if start == 0 {
+		return fmt.Sprintf("%s%s/runs/?limit=%d", blueRest, encodePath(job.Path), limit)
+	}
+	return fmt.Sprintf("%s%s/runs/?start=%d&limit=%d", blueRest, encodePath(job.Path), start, limit)
 }
 
 // NodesAPIPath lists nodes of a build.

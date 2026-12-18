@@ -554,6 +554,7 @@ func registeredTools() []toolDef {
 	}
 	tools = append(tools, extraRegisteredTools()...)
 	tools = append(tools, extra100Tools()...)
+	tools = addPaging(tools)
 	defaultOut := &jsonSchema{Type: "object"}
 	for i := range tools {
 		if tools[i].OutputSchema == nil {

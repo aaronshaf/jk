@@ -421,6 +421,9 @@ func (s *Server) handleToolsCall(ctx context.Context, params json.RawMessage) (a
 		"isError": false,
 		"content": []map[string]any{{"type": "text", "text": text}},
 	}
+	if meta := pageMeta(stderr); meta != nil {
+		res["_meta"] = meta
+	}
 	var parsed any
 	if json.Unmarshal([]byte(text), &parsed) == nil {
 		switch v := parsed.(type) {
