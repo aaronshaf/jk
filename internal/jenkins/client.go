@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -70,11 +71,20 @@ func NewClient(cfg *config.Config, userAgent string) (*Client, error) {
 	return c, nil
 }
 
+var (
+	sharedTransport     http.RoundTripper
+	sharedTransportOnce sync.Once
+)
+
+// defaultTransport is shared so the MCP server reuses pooled connections.
 func defaultTransport() http.RoundTripper {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.DialContext = (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext
-	t.ResponseHeaderTimeout = headerTimeout
-	return t
+	sharedTransportOnce.Do(func() {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.DialContext = (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext
+		t.ResponseHeaderTimeout = headerTimeout
+		sharedTransport = t
+	})
+	return sharedTransport
 }
 
 // NewClientWith builds a Client from explicit values. A nil transport uses
