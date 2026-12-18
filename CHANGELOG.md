@@ -13,6 +13,12 @@
 - **Stdio MCP server & SEP-3415 events**: Added `jk mcp` (with `--read-only` mode) exposing Jenkins tools, `jenkins://` resources, prompts, and SEP-3415 `events/list`, `events/poll`, and `events/stream` notifications.
 - **Local Docker Jenkins harness**: Added `make integration-jenkins` and `make verify` with 6-layer isolation guards.
 - **Bug fix**: Fixed `jk retrigger` HTTP 415 Unsupported Media Type error.
+- **Internal**: Code is split by area (`internal/jenkins`, `internal/cli`, `internal/mcp`). A contract
+  test checks that every MCP tool maps to a real CLI command and flag. `make lint` runs a pinned
+  golangci-lint (`make tools` installs it). Statement coverage is held at 100%.
+- **CI**: Pull requests run only the jobs their changes need, with a single required `ci-ok` check.
+  Added a macOS job, a Jenkins version matrix, nightly long fuzzing, `govulncheck`, Dependabot and
+  SHA-pinned actions.
 
 ## 1.1.0 - 2026-12-01
 

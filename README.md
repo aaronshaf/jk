@@ -287,16 +287,57 @@ Combine with filtering for optimal LLM analysis:
 jk failures --tail 200 --xml pipelines/MyProject/main/456
 ```
 
-## Expanded Commands, Profiles, MCP & Local Testing
+## More Commands
 
-- **Expanded Jenkins API commands**: `stage-log`, `agent`/`agents`, `label`, `view`/`views`, `user`/`users`, `credentials`, `system` (`--load`, `--quiet-down`, `--cancel-quiet-down`, `--safe-restart`, `--restart`), `plugin`, `build` (`--delete`, `--keep`, `--unkeep`, `--description`), `job` (`--enable`, `--disable`, `--delete`, `--rename`, `--config`, `--create`), and raw `api` requests.
-- **Named profiles**: Manage multiple Jenkins instances with `jk profiles` and select one per command via `--profile <name>` or `JK_PROFILE`.
-- **Stdio MCP server & SEP-3415 events**: Run `jk mcp` (or `jk mcp --read-only`) to expose Jenkins tools, `jenkins://` resources, diagnostic prompts, and SEP-3415 event polling/streaming (`events/list`, `events/poll`, `events/stream`).
-- **Local Docker Jenkins testing**: Run `make integration-jenkins` to exercise `jk` against an isolated, ephemeral local Docker Jenkins instance without touching any real Jenkins server or `~/.config/jk/config.json`.
+Run `jk help` for the full list and `jk help <command>` for one command.
+
+| Area | Commands |
+|------|----------|
+| Builds | `build`, `builds`, `failures`, `console`, `watch`, `stop`, `retrigger`, `tests`, `artifacts`, `changes`, `stages`, `runs`, `input` |
+| Jobs | `jobs`, `job` (config, enable, disable, rename, delete, create, copy, scan), `folder`, `trigger`, `queue` |
+| Controller | `agents`, `label`, `views`, `users`, `plugins`, `credentials` (metadata only), `fingerprint`, `system`, `server`, `script` |
+| Raw access | `api <method> <path>` sends an authenticated REST request |
+| Setup | `setup`, `profiles`, `doctor`, `schema`, `completion` |
+
+Most list commands page with `--limit` and `--offset` (see [Paging Long Lists](#paging-long-lists)).
+
+## Profiles
+
+Keep several Jenkins servers in one config and pick one per command with `--profile <name>` or
+`JK_PROFILE`. Manage them with `jk profiles [list|use|delete]`.
+
+## MCP Server
+
+`jk mcp` runs a stdio [Model Context Protocol](https://modelcontextprotocol.io) server. Add
+`--read-only` to expose only tools that cannot change anything.
+
+- **Tools**: one typed tool per command, such as `jenkins_builds` and `jenkins_failures`, each with
+  an `outputSchema`. List tools take `limit` and `offset` and return `_meta.hasMore` and
+  `_meta.nextOffset`.
+- **Resources**: `jenkins://` URIs for server info, jobs, queue, agents, views, users, load,
+  credential metadata and profiles. Templates cover one job and one build's info, failures, tests,
+  stages and changes. `jenkins://schema/types.d.ts`, `tools.json` and `cli.json` describe the
+  tools and output shapes. Resources support subscriptions.
+- **Prompts**: `diagnose-failure`, `triage-job` and `monitor-build`.
+- **Events** (SEP-3415): `events/list`, `events/poll` and `events/stream` for build and queue changes.
+  `--poll-interval` sets the polling cadence (minimum 5s).
+- **Completion and progress**: `completion/complete` for job, view, agent and profile names,
+  progress notifications, and RFC 5424 log notifications.
+
+```bash
+claude mcp add jenkins -- jk mcp --read-only
+```
+
+## Local Testing
+
+`make integration-jenkins` runs the CLI and MCP server against a throwaway Jenkins in Docker with
+synthetic jobs. It never reads your config or contacts a real server. See
+[DEVELOPMENT.md](DEVELOPMENT.md) for the safety guards.
 
 ## Documentation
 
-- [**Development Guide**](DEVELOPMENT.md) - Setup, architecture, and contributing
+- [**Development Guide**](DEVELOPMENT.md) - Layout, tests, CI, and contributing
+- [**Changelog**](CHANGELOG.md) - Behavior changes by release
 - [**Agent Instructions**](AGENTS.md) - Instructions for AI code assistants
 
 ## Upgrading
