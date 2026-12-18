@@ -179,8 +179,8 @@ func (s *Server) codeModeTypes() string {
 	b.WriteString("declare namespace jenkins {\n")
 	for _, t := range s.visibleTools() {
 		fn := strings.TrimPrefix(t.Name, "jenkins_")
-		b.WriteString(fmt.Sprintf("  /** %s */\n", t.Description))
-		b.WriteString(fmt.Sprintf("  function %s(args: Record<string, unknown>): Promise<unknown>;\n", fn))
+		fmt.Fprintf(&b, "  /** %s */\n", t.Description)
+		fmt.Fprintf(&b, "  function %s(args: Record<string, unknown>): Promise<unknown>;\n", fn)
 	}
 	b.WriteString("}\n")
 	return b.String()

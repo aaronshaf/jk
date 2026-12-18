@@ -436,7 +436,8 @@ func (e *eventEngine) pollJobBuilds(ctx context.Context, eventName, job, profile
 				next.LastBuildNum = b.num - 1
 			}
 		case eventBuildFailed:
-			if b.result == "FAILURE" || b.result == "UNSTABLE" {
+			switch b.result {
+			case "FAILURE", "UNSTABLE":
 				out = append(out, eventOccurrence{
 					EventID:   stableEventID(eventName, job, strconv.Itoa(b.num), b.result),
 					Name:      eventName,
@@ -448,7 +449,7 @@ func (e *eventEngine) pollJobBuilds(ctx context.Context, eventName, job, profile
 						"url":          b.url,
 					},
 				})
-			} else if b.result == "" || b.result == "UNKNOWN" {
+			case "", "UNKNOWN":
 				if b.num-1 < next.LastBuildNum {
 					next.LastBuildNum = b.num - 1
 				}

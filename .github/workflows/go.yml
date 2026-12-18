@@ -68,6 +68,7 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.15.0
+          # Same version as GOLANGCI_LINT_VERSION in the Makefile.
 
   # Fast unit tests with race detector, fuzz smoke, and cross-compile.
   test:
@@ -144,3 +145,15 @@ jobs:
           go-version-file: go.mod
       - name: Run sandboxed live Jenkins integration suite (${{ matrix.jenkins-image }})
         run: make integration-jenkins JENKINS_PORTLESS=0 JENKINS_BASE_IMAGE=${{ matrix.jenkins-image }}
+
+  # One stable check for branch protection: skipped jobs count as passing,
+  # failed or cancelled ones do not.
+  ci-ok:
+    if: always()
+    needs: [changes, lint, test, integration-jenkins-pr, test-macos, integration-jenkins-matrix]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          if echo '${{ join(needs.*.result, ' ') }}' | grep -qE 'failure|cancelled'; then exit 1; fi

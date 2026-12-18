@@ -46,7 +46,7 @@ func readXMLSource(inline, filePath string) (string, error) {
 
 // streamZipOut opens outFile or returns env.Stdout for --zip downloads.
 func streamZipOut(env *Env, outFile string, fn func(w io.Writer) error) error {
-	var dst io.Writer = env.Stdout
+	dst := env.Stdout
 	if outFile != "" {
 		fh, err := os.Create(outFile)
 		if err != nil {

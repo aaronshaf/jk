@@ -1,4 +1,7 @@
-.PHONY: build install test test-race cover fuzz jenkins-build-image jenkins-up jenkins-down integration-jenkins lint validate verify clean
+GOLANGCI_LINT_VERSION ?= v2.15.0
+GOLANGCI_LINT ?= $(shell command -v golangci-lint || echo "$$(go env GOPATH)/bin/golangci-lint")
+
+.PHONY: tools build install test test-race cover fuzz jenkins-build-image jenkins-up jenkins-down integration-jenkins lint validate verify clean
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/aaronshaf/jk/internal/cli.Version=$(VERSION)
@@ -70,6 +73,11 @@ lint:
 	go vet ./...
 	go vet -tags=integration ./...
 	go test -tags=integration -c -o /dev/null ./internal/cli
+	@test -x "$(GOLANGCI_LINT)" || { echo "golangci-lint not found; run: make tools"; exit 1; }
+	$(GOLANGCI_LINT) run
+
+tools:
+	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 validate: verify
 

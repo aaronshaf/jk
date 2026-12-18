@@ -298,11 +298,12 @@ func TestAPICommandsReadOnlyFormats(t *testing.T) {
 		}
 		r := jk(t, "", args...)
 		r.wantCode(t, apperr.ExitFailures)
-		if fmtFlag == "" {
+		switch fmtFlag {
+		case "":
 			r.wantOut(t, "testFail")
-		} else if fmtFlag == "--json" {
+		case "--json":
 			r.wantOut(t, `"failCount"`)
-		} else {
+		default:
 			r.wantOut(t, "<testReport>")
 		}
 	}
