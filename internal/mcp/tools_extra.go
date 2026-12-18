@@ -2,8 +2,6 @@ package mcp
 
 import (
 	"fmt"
-	"sort"
-	"strings"
 )
 
 func extraRegisteredTools() []toolDef {
@@ -377,16 +375,4 @@ func extraRegisteredTools() []toolDef {
 			},
 		},
 	}
-}
-
-func appendSortedParams(args []string, pm map[string]any) []string {
-	keys := make([]string, 0, len(pm))
-	for k := range pm {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		args = append(args, "-p", fmt.Sprintf("%s=%v", k, strings.TrimSpace(fmt.Sprint(pm[k]))))
-	}
-	return args
 }
