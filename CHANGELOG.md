@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 - 2026-12-19
+
+- **Build requirement**: building from source now needs Go 1.26 or newer (`go.mod` minimum raised by a dependency update). Release binaries are unaffected.
 
 - **Paging**: List commands accept `--limit` and `--offset` (`jobs`, `queue`, `agents`, `views`,
   `plugins`, `users`, `credentials`, `runs`, `changes`, `input`, `artifacts`, `tests`). `builds` gains
