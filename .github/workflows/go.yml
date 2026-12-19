@@ -8,9 +8,16 @@ on:
   workflow_dispatch:
     inputs:
       jenkins_image:
-        description: Run the post-merge Jenkins matrix against only this image (blank runs the default set)
+        description: Run the post-merge Jenkins matrix against only this image ("default" runs the full set)
+        type: choice
         required: false
-        default: ""
+        default: default
+        options:
+          - default
+          - jenkins/jenkins:lts-jdk21
+          - jenkins/jenkins:lts-jdk17
+          - jenkins/jenkins:lts-jdk25
+          - jenkins/jenkins:jdk21
 
 permissions:
   contents: read
@@ -31,6 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - id: detect
         env:
@@ -63,6 +71,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -84,6 +94,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -115,6 +127,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -142,6 +156,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -162,6 +178,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -176,6 +194,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -189,9 +209,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        jenkins-image: ${{ fromJSON(inputs.jenkins_image != '' && format('["{0}"]', inputs.jenkins_image) || '["jenkins/jenkins:lts-jdk21","jenkins/jenkins:lts-jdk17"]') }}
+        jenkins-image: ${{ fromJSON(inputs.jenkins_image != '' && inputs.jenkins_image != 'default' && format('["{0}"]', inputs.jenkins_image) || '["jenkins/jenkins:lts-jdk21","jenkins/jenkins:lts-jdk17"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod

@@ -31,8 +31,9 @@ runs:
       shell: bash
       env:
         IMAGE: ${{ inputs.image }}
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
       run: |
-        echo "Sandbox image: $IMAGE (cache hit: ${{ steps.cache.outputs.cache-hit }})" >> "$GITHUB_STEP_SUMMARY"
+        echo "Sandbox image: $IMAGE (cache hit: $CACHE_HIT)" >> "$GITHUB_STEP_SUMMARY"
         make integration-jenkins JENKINS_PORTLESS=0 JENKINS_BASE_IMAGE="$IMAGE"
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
