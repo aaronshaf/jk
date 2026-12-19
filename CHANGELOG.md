@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 - 2026-12-19
+
+- Release archives now carry a build provenance attestation. Verify one with
+  `gh attestation verify <archive> --repo aaronshaf/jk`; see `SECURITY.md`.
+- CI and release workflows hardened (read-only test token, no stored checkout credentials, fixed
+  choices for manual runs). No change to the `jk` binary's behavior.
+
 ## 1.2.0 - 2026-12-19
 
 - **Build requirement**: building from source now needs Go 1.26 or newer (`go.mod` minimum raised by a dependency update). Release binaries are unaffected.
