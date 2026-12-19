@@ -3,9 +3,9 @@ name: security
 on:
   push:
     branches: [main]
-    paths: ["go.mod", "go.sum", "**/*.go", ".github/workflows/security.yml"]
+    paths: ["go.mod", "go.sum", "**/*.go", ".github/**"]
   pull_request:
-    paths: ["go.mod", "go.sum", "**/*.go", ".github/workflows/security.yml"]
+    paths: ["go.mod", "go.sum", "**/*.go", ".github/**"]
   schedule:
     # New advisories land without code changes, so rescan weekly.
     - cron: "17 6 * * 1"
@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The newest Go patch release, so standard library fixes count as applied.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -33,3 +35,13 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           govulncheck ./... | tee govulncheck.log
+
+  # Static checks on the workflows themselves: injection, token scope, unpinned actions.
+  workflow-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pipx run zizmor==1.33.1 --min-severity medium --format plain .github
